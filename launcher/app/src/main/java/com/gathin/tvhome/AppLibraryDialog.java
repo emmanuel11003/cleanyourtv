@@ -223,7 +223,23 @@ final class AppLibraryDialog {
     void close() {
         dismissActions();
         if (popup.isShowing()) {
-            dismissNow();
+            if (dismissingNow) return;
+            if (!animations) {
+                dismissNow();
+                return;
+            }
+            dismissingNow = true;
+            Motion.animateModalClose(scrimBackdrop, panel, true, reducedMotion, () -> {
+                if (popup.isShowing()) {
+                    try {
+                        popup.dismiss();
+                    } finally {
+                        dismissingNow = false;
+                    }
+                } else {
+                    dismissingNow = false;
+                }
+            });
         } else if (!closed) {
             closed = true;   // still loading: it never shows
             dismissed.run();
@@ -255,6 +271,7 @@ final class AppLibraryDialog {
 
     private void reveal() {
         popup.showAtLocation(activity.getWindow().getDecorView(), Gravity.CENTER, 0, 0);
+        Motion.animateModalOpen(scrimBackdrop, panel, animations, reducedMotion);
     }
 
     /** Called by the activity's existing package receiver; an uninstall cannot leave a stale action. */

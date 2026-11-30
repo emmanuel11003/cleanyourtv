@@ -59,6 +59,8 @@ public class AppleTvSettingsRedesignTest {
     @Test
     public void reduceTransparencySelectsDistinctOpaqueDrawablesAndColors() {
         assertNotEquals(AppleTvUi.panelBgRes(false), AppleTvUi.panelBgRes(true));
+        assertNotEquals(AppleTvUi.dialogBgRes(false), AppleTvUi.dialogBgRes(true));
+        assertNotEquals(AppleTvUi.dialogScrimColor(false), AppleTvUi.dialogScrimColor(true));
         assertNotEquals(AppleTvUi.rowBgRes(false), AppleTvUi.rowBgRes(true));
         assertNotEquals(AppleTvUi.tileBgRes(false), AppleTvUi.tileBgRes(true));
         assertNotEquals(AppleTvUi.rowTitleColorRes(false), AppleTvUi.rowTitleColorRes(true));

@@ -10,6 +10,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
+import android.os.Build;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.SpannableString;
@@ -22,7 +23,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.DecelerateInterpolator;
+import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -30,7 +31,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -82,32 +82,48 @@ final class SpotlightDialog {
     private final MainActivity host;
     private final float density;
     private final List<Item> catalog = new ArrayList<>();
+    private final FrameLayout scrim;
+    private final View scrimBackdrop;
     private final LinearLayout panel;
     private final LinearLayout resultsBox;
-    private final ScrollView scroll;
+    private final AppleTvUi.MaxHeightScrollView scroll;
     private final EditText input;
     private final TextView clearBtn;
     private final TextView countBadge;
     private final TextView emptyView;
     private final TextView[] filterChips = new TextView[4];
     final PopupWindow popup;
+    private final int imeScrollCap;
+    private final int expandedScrollCap;
+    private int liveImeInsetPx;
     private int activeCategory = CAT_ALL;
     private boolean catalogReady;
+    private boolean dismissing;
     private Runnable pendingFilter;
 
     private SpotlightDialog(MainActivity host) {
         this.host = host;
         this.density = host.density;
         boolean smooth = host.animations && !host.reducedMotion;
+        boolean reduceTransparency = Config.load(host).reduceTransparency;
+        int rootH = host.root.getHeight();
+        if (rootH <= 0) rootH = host.getResources().getDisplayMetrics().heightPixels;
+        this.imeScrollCap = dp(156);
+        this.expandedScrollCap = Math.min(dp(320), Math.max(dp(180), rootH - dp(200)));
 
-        FrameLayout scrim = new FrameLayout(host);
-        scrim.setBackgroundColor(0xB8000000);
+        scrim = new FrameLayout(host);
         scrim.setClipChildren(false);
-        scrim.setOnClickListener(v -> dismiss());
+        scrimBackdrop = new View(host);
+        scrimBackdrop.setBackgroundColor(AppleTvUi.dialogScrimColor(reduceTransparency));
+        scrimBackdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        scrimBackdrop.setOnClickListener(v -> dismiss());
+        scrim.addView(scrimBackdrop, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         panel = new LinearLayout(host);
+        panel.forceHasOverlappingRendering(false);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundResource(R.drawable.glass_panel);
+        panel.setBackgroundResource(AppleTvUi.dialogBgRes(reduceTransparency));
         panel.setPadding(dp(18), dp(14), dp(18), dp(14));
         panel.setClickable(true);
         panel.setClipChildren(true);
@@ -201,6 +217,7 @@ final class SpotlightDialog {
                     activeCategory = cat;
                     updateFilterChips();
                     renderMatches(input.getText() == null ? "" : input.getText().toString());
+                    animateCategorySwitch();
                 }
             });
             chip.setOnKeyListener((v, keyCode, event) -> {
@@ -235,24 +252,20 @@ final class SpotlightDialog {
         panel.addView(emptyView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        scroll = new ScrollView(host);
+        scroll = new AppleTvUi.MaxHeightScrollView(host, imeScrollCap);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.setClipChildren(true);
         scroll.setClipToPadding(true);
         scroll.setClipToOutline(true);
-        int rootH = host.root.getHeight();
-        int scrollH = rootH > 0
-                ? Math.min(dp(340), Math.max(dp(180), rootH - dp(220)))
-                : dp(280);
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, scrollH);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         scrollLp.topMargin = dp(8);
         resultsBox = new LinearLayout(host);
         resultsBox.setOrientation(LinearLayout.VERTICAL);
-        resultsBox.setClipChildren(true);
-        resultsBox.setClipToPadding(true);
-        resultsBox.setPadding(dp(4), dp(4), dp(4), dp(4));
+        resultsBox.setClipChildren(false);
+        resultsBox.setClipToPadding(false);
+        resultsBox.setPadding(dp(6), dp(4), dp(6), dp(4));
         scroll.addView(resultsBox, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         scroll.setVisibility(View.GONE);
@@ -261,8 +274,18 @@ final class SpotlightDialog {
         int width = Math.min(dp(600), Math.max(dp(360), host.root.getWidth() - dp(96)));
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
                 width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP);
-        panelLp.topMargin = dp(24);
+        panelLp.topMargin = dp(18);
         scrim.addView(panel, panelLp);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            scrim.setOnApplyWindowInsetsListener((v, insets) -> {
+                int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                if (imeBottom != liveImeInsetPx) {
+                    liveImeInsetPx = imeBottom;
+                    updateScrollMaxHeight(input.hasFocus());
+                }
+                return insets;
+            });
+        }
 
         popup = new PopupWindow(scrim, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, true);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -275,6 +298,7 @@ final class SpotlightDialog {
             if (host.openPopup == popup) host.openPopup = null;
         });
 
+        input.setOnFocusChangeListener((v, hasFocus) -> updateScrollMaxHeight(hasFocus));
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
@@ -323,10 +347,24 @@ final class SpotlightDialog {
         SpotlightDialog dlg = new SpotlightDialog(host);
         host.openPopup = dlg.popup;
         dlg.popup.showAtLocation(host.root, Gravity.NO_GRAVITY, 0, 0);
-        if (host.animations && !host.reducedMotion) {
+        if (host.animations) {
+            long dur = host.reducedMotion ? Motion.REDUCED_MS : 200L;
+            dlg.scrimBackdrop.setAlpha(0f);
+            dlg.scrimBackdrop.animate().alpha(1f).setDuration(dur).setInterpolator(Motion.EASE_OUT).start();
             dlg.panel.setAlpha(0f);
-            dlg.panel.animate().alpha(1f).setDuration(160)
-                    .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+            if (!host.reducedMotion) {
+                dlg.panel.setTranslationY(-dlg.dp(18));
+                dlg.panel.setScaleX(0.97f);
+                dlg.panel.setScaleY(0.97f);
+            }
+            dlg.panel.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(dur)
+                    .setInterpolator(Motion.EASE_OUT)
+                    .start();
         }
         dlg.loadCatalogAsync();
         dlg.input.requestFocus();
@@ -339,6 +377,15 @@ final class SpotlightDialog {
             boolean selected = (i == activeCategory);
             chip.setAlpha(selected ? 1f : 0.72f);
             chip.setSelected(selected);
+        }
+    }
+
+    private void animateCategorySwitch() {
+        if (host.animations && scroll != null && resultsBox != null && scroll.getVisibility() == View.VISIBLE) {
+            resultsBox.animate().cancel();
+            resultsBox.setAlpha(0.25f);
+            resultsBox.animate().alpha(1f).setDuration(host.reducedMotion ? 70L : 130L)
+                    .setInterpolator(Motion.EASE_OUT).start();
         }
     }
 
@@ -363,7 +410,33 @@ final class SpotlightDialog {
     void dismiss() {
         cancelPendingFilter();
         hideIme();
-        if (popup.isShowing()) popup.dismiss();
+        if (!popup.isShowing() || dismissing) return;
+        if (!host.animations) {
+            popup.dismiss();
+            return;
+        }
+        dismissing = true;
+        long dur = host.reducedMotion ? 70L : 135L;
+        scrimBackdrop.animate().cancel();
+        scrimBackdrop.animate().alpha(0f).setDuration(dur).setInterpolator(Motion.EASE_OUT).start();
+        panel.animate().cancel();
+        panel.animate()
+                .alpha(0f)
+                .translationY(host.reducedMotion ? 0f : -dp(14))
+                .scaleX(host.reducedMotion ? 1f : 0.97f)
+                .scaleY(host.reducedMotion ? 1f : 0.97f)
+                .setDuration(dur)
+                .setInterpolator(Motion.EASE_OUT)
+                .withEndAction(() -> {
+                    dismissing = false;
+                    if (popup.isShowing()) {
+                        try {
+                            popup.dismiss();
+                        } catch (IllegalArgumentException ignored) {
+                        }
+                    }
+                })
+                .start();
     }
 
     private boolean focusFirstResult() {
@@ -375,6 +448,20 @@ final class SpotlightDialog {
         return false;
     }
 
+    private void updateScrollMaxHeight(boolean inputFocused) {
+        if (scroll == null) return;
+        int cap = expandedScrollCap;
+        if (liveImeInsetPx > dp(80)) {
+            int rootH = host.root.getHeight();
+            if (rootH <= 0) rootH = host.getResources().getDisplayMetrics().heightPixels;
+            int aboveIme = rootH - liveImeInsetPx - dp(158);
+            cap = Math.min(cap, Math.max(dp(116), aboveIme));
+        } else if (inputFocused) {
+            cap = Math.min(cap, imeScrollCap);
+        }
+        scroll.setMaxHeightPx(cap);
+    }
+
     private void hideIme() {
         try {
             InputMethodManager imm = (InputMethodManager) host.getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -383,6 +470,8 @@ final class SpotlightDialog {
             }
         } catch (Throwable ignored) {
         }
+        liveImeInsetPx = 0;
+        updateScrollMaxHeight(false);
     }
 
     private void loadCatalogAsync() {
@@ -594,18 +683,19 @@ final class SpotlightDialog {
         boolean smooth = host.animations && !host.reducedMotion;
         for (int i = 0; i < limit; i++) {
             Item item = matched.get(idx.get(i));
-            View row = buildRow(item, q, i == 0);
-            Motion.attachSmoothFocus(row, smooth, 1.02f);
+            View row = buildRow(item, q, i == 0, i == limit - 1);
+            Motion.attachSmoothFocus(row, smooth, 1.015f);
             resultsBox.addView(row);
         }
+        updateScrollMaxHeight(input.hasFocus());
         scroll.scrollTo(0, 0);
     }
 
-    private View buildRow(Item item, String query, boolean isFirst) {
+    private View buildRow(Item item, String query, boolean isFirst, boolean isLast) {
         LinearLayout row = new LinearLayout(host);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(6);
+        lp.bottomMargin = isLast ? 0 : dp(6);
         row.setLayoutParams(lp);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);

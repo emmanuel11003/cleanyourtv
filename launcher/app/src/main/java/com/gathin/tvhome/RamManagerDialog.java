@@ -35,55 +35,99 @@ final class RamManagerDialog {
         final float d = ctx.getResources().getDisplayMetrics().density;
         final Config cfg = Config.load(ctx);
         final boolean reduceTransparency = cfg.reduceTransparency;
-        final Dialog dialog = new Dialog(ctx, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        final boolean animations = cfg.animations;
+        final boolean reducedMotion = cfg.reducedMotion;
+        final boolean[] dismissing = {false};
+        final View[] animRefs = new View[2];
+        final Dialog dialog = new Dialog(ctx, android.R.style.Theme_Black_NoTitleBar_Fullscreen) {
+            @Override
+            public void dismiss() {
+                if (dismissing[0] || !isShowing() || !animations || animRefs[1] == null) {
+                    super.dismiss();
+                    return;
+                }
+                dismissing[0] = true;
+                Motion.animateModalClose(animRefs[0], animRefs[1], true, reducedMotion, () -> {
+                    dismissing[0] = false;
+                    if (isShowing()) {
+                        try {
+                            super.dismiss();
+                        } catch (IllegalArgumentException ignored) {
+                        }
+                    }
+                });
+            }
+        };
         Window win = dialog.getWindow();
         if (win != null) {
-            win.setBackgroundDrawable(new ColorDrawable(reduceTransparency ? 0xE80A0B0F : 0xB80A0C12));
+            win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
-            win.setDimAmount(0.55f);
+            win.setDimAmount(0f);
         }
 
-        LinearLayout outer = new LinearLayout(ctx);
-        outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setGravity(Gravity.CENTER);
-        outer.setPadding(dp(d, 48), dp(d, 32), dp(d, 48), dp(d, 32));
-        outer.setOnClickListener(v -> dialog.dismiss());
+        android.widget.FrameLayout outer = new android.widget.FrameLayout(ctx);
+        outer.setClipChildren(false);
+        outer.setClipToPadding(false);
+
+        View scrimBackdrop = new View(ctx);
+        scrimBackdrop.setBackgroundColor(AppleTvUi.dialogScrimColor(reduceTransparency));
+        scrimBackdrop.setOnClickListener(v -> dialog.dismiss());
+        outer.addView(scrimBackdrop, new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout card = new LinearLayout(ctx);
+        animRefs[0] = scrimBackdrop;
+        animRefs[1] = card;
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(d, 28), dp(d, 24), dp(d, 28), dp(d, 24));
+        card.setPadding(dp(d, 20), dp(d, 22), dp(d, 20), dp(d, 20));
         card.setClickable(true);
-        card.setBackgroundResource(AppleTvUi.panelBgRes(reduceTransparency));
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(dp(d, 640), LinearLayout.LayoutParams.WRAP_CONTENT);
+        card.setClipChildren(true);
+        card.setClipToPadding(true);
+        card.setClipToOutline(true);
+        card.setBackgroundResource(AppleTvUi.dialogBgRes(reduceTransparency));
+        android.widget.FrameLayout.LayoutParams cardLp = new android.widget.FrameLayout.LayoutParams(
+                dp(d, 640), android.view.ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        cardLp.leftMargin = dp(d, 48);
+        cardLp.rightMargin = dp(d, 48);
+        cardLp.topMargin = dp(d, 28);
+        cardLp.bottomMargin = dp(d, 28);
         outer.addView(card, cardLp);
+
+        int insetH = dp(d, 6);
 
         // Header row
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        card.addView(header);
+        LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        headerLp.setMarginStart(insetH);
+        headerLp.setMarginEnd(insetH);
+        card.addView(header, headerLp);
 
         TextView title = new TextView(ctx);
         title.setText(R.string.ram_manager_title);
         title.setTextSize(22f);
         title.setTextColor(0xFFFFFFFF);
-        title.setTypeface(Typeface.SANS_SERIF, Typeface.NORMAL);
+        title.setTypeface(AppleTvUi.sansMedium());
         header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         final TextView pctBadge = new TextView(ctx);
         pctBadge.setTextSize(15f);
         pctBadge.setTextColor(0xFFFFFFFF);
-        pctBadge.setTypeface(Typeface.SANS_SERIF, Typeface.NORMAL);
+        pctBadge.setTypeface(AppleTvUi.sansRegular());
         header.addView(pctBadge);
 
         // Memory summary text
         final TextView summary = new TextView(ctx);
         summary.setTextSize(14f);
         summary.setTextColor(0xFFFFFFFF);
-        summary.setTypeface(Typeface.SANS_SERIF, Typeface.NORMAL);
+        summary.setTypeface(AppleTvUi.sansRegular());
         LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         sumLp.topMargin = dp(d, 8);
+        sumLp.setMarginStart(insetH);
+        sumLp.setMarginEnd(insetH);
         card.addView(summary, sumLp);
 
         // Visual RAM bar track + fill
@@ -93,6 +137,8 @@ final class RamManagerDialog {
         LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(d, 10));
         trackLp.topMargin = dp(d, 10);
+        trackLp.setMarginStart(insetH);
+        trackLp.setMarginEnd(insetH);
         card.addView(barTrack, trackLp);
 
         final View barFill = new View(ctx);
@@ -104,11 +150,13 @@ final class RamManagerDialog {
         final TextView statusLine = new TextView(ctx);
         statusLine.setTextSize(13f);
         statusLine.setTextColor(0xFFA8C7FA);
-        statusLine.setTypeface(Typeface.SANS_SERIF, Typeface.NORMAL);
+        statusLine.setTypeface(AppleTvUi.sansRegular());
         statusLine.setVisibility(View.GONE);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         stLp.topMargin = dp(d, 10);
+        stLp.setMarginStart(insetH);
+        stLp.setMarginEnd(insetH);
         card.addView(statusLine, stLp);
 
         // Primary Boost button
@@ -116,16 +164,18 @@ final class RamManagerDialog {
         boostBtn.setText(R.string.ram_manager_boost_btn);
         boostBtn.setTextSize(15f);
         boostBtn.setTextColor(0xFFFFFFFF);
-        boostBtn.setTypeface(Typeface.SANS_SERIF, Typeface.NORMAL);
+        boostBtn.setTypeface(AppleTvUi.sansMedium());
         boostBtn.setGravity(Gravity.CENTER);
         boostBtn.setPadding(dp(d, 18), dp(d, 12), dp(d, 18), dp(d, 12));
         boostBtn.setFocusable(true);
         boostBtn.setFocusableInTouchMode(true);
         boostBtn.setBackground(pillSelector(d, 0xFF2855C5, 0xFF3A72F6));
-        Motion.attachSmoothFocus(boostBtn, true, 1.0f);
+        Motion.attachSmoothFocus(boostBtn, animations && !reducedMotion, 1.0f);
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        btnLp.topMargin = dp(d, 16);
+        btnLp.topMargin = dp(d, 14);
+        btnLp.setMarginStart(insetH);
+        btnLp.setMarginEnd(insetH);
         card.addView(boostBtn, btnLp);
 
         // Android 14+ informational note (transparent & honest)
@@ -133,11 +183,13 @@ final class RamManagerDialog {
             TextView note = new TextView(ctx);
             note.setText(R.string.ram_manager_api34_note);
             note.setTextSize(12f);
-            note.setTextColor(0xFFFFFFFF);
-            note.setTypeface(Typeface.SANS_SERIF, Typeface.NORMAL);
+            note.setTextColor(reduceTransparency ? 0xFFD4D8E2 : 0xFFA4AAB8);
+            note.setTypeface(AppleTvUi.sansRegular());
             LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             noteLp.topMargin = dp(d, 10);
+            noteLp.setMarginStart(insetH);
+            noteLp.setMarginEnd(insetH);
             card.addView(note, noteLp);
         }
 
@@ -145,22 +197,30 @@ final class RamManagerDialog {
         TextView secLabel = new TextView(ctx);
         secLabel.setText(R.string.ram_manager_recent_apps);
         secLabel.setTextSize(13f);
-        secLabel.setTextColor(0xFFFFFFFF);
-        secLabel.setTypeface(Typeface.SANS_SERIF, Typeface.NORMAL);
+        secLabel.setTextColor(0xFFE6E8F0);
+        secLabel.setTypeface(AppleTvUi.sansRegular());
         LinearLayout.LayoutParams secLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        secLp.topMargin = dp(d, 16);
-        secLp.bottomMargin = dp(d, 8);
+        secLp.topMargin = dp(d, 14);
+        secLp.bottomMargin = dp(d, 6);
+        secLp.setMarginStart(insetH);
+        secLp.setMarginEnd(insetH);
         card.addView(secLabel, secLp);
 
-        ScrollView scroll = new ScrollView(ctx);
+        AppleTvUi.MaxHeightScrollView scroll = new AppleTvUi.MaxHeightScrollView(ctx, dp(d, 260));
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.setClipChildren(true);
+        scroll.setClipToPadding(true);
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(d, 220));
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         card.addView(scroll, scrollLp);
 
         final LinearLayout listBox = new LinearLayout(ctx);
         listBox.setOrientation(LinearLayout.VERTICAL);
+        listBox.setClipChildren(false);
+        listBox.setClipToPadding(false);
+        listBox.setPadding(dp(d, 6), dp(d, 4), dp(d, 6), dp(d, 4));
         scroll.addView(listBox, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
 
@@ -196,21 +256,21 @@ final class RamManagerDialog {
                     TextView empty = new TextView(ctx);
                     empty.setText(R.string.ram_manager_no_recent);
                     empty.setTextSize(14f);
-                    empty.setTextColor(0xFFFFFFFF);
+                    empty.setTextColor(reduceTransparency ? 0xFFD4D8E2 : 0xFFA4AAB8);
                     empty.setPadding(dp(d, 8), dp(d, 12), dp(d, 8), dp(d, 12));
                     listBox.addView(empty);
                 } else {
-                    for (MemoryBooster.RecentApp app : apps) {
-                        listBox.addView(buildAppRow(ctx, d, pm, app, dialog));
+                    for (int i = 0; i < apps.size(); i++) {
+                        listBox.addView(buildAppRow(ctx, d, pm, apps.get(i), dialog,
+                                reduceTransparency, animations, reducedMotion, i == apps.size() - 1));
                     }
                 }
             });
         });
 
         dialog.setContentView(outer);
-        outer.setAlpha(0f);
         dialog.setOnShowListener(di -> {
-            outer.animate().alpha(1f).setDuration(150).start();
+            Motion.animateModalOpen(scrimBackdrop, card, animations, reducedMotion);
             boostBtn.requestFocus();
         });
         dialog.show();
@@ -230,18 +290,21 @@ final class RamManagerDialog {
     }
 
     private static View buildAppRow(Context ctx, float d, PackageManager pm,
-                                    MemoryBooster.RecentApp app, Dialog dialog) {
+                                    MemoryBooster.RecentApp app, Dialog dialog,
+                                    boolean reduceTransparency, boolean animations,
+                                    boolean reducedMotion, boolean isLast) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(d, 14), dp(d, 10), dp(d, 14), dp(d, 10));
+        row.setPadding(dp(d, 14), dp(d, 9), dp(d, 14), dp(d, 9));
         row.setFocusable(true);
-        row.setFocusableInTouchMode(true);
-        row.setBackground(pillSelector(d, 0x16FFFFFF, 0x33FFFFFF));
-        Motion.attachSmoothFocus(row, true, 1.0f);
+        row.setClickable(true);
+        row.setDescendantFocusability(LinearLayout.FOCUS_BLOCK_DESCENDANTS);
+        row.setBackgroundResource(AppleTvUi.rowBgRes(reduceTransparency));
+        AppleTvUi.attachRowFocus(row, animations, reducedMotion, null);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = dp(d, 6);
+        rlp.bottomMargin = isLast ? 0 : dp(d, 6);
         row.setLayoutParams(rlp);
 
         ImageView icon = new ImageView(ctx);
@@ -252,36 +315,40 @@ final class RamManagerDialog {
         } catch (Throwable ignored) {
         }
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(d, 28), dp(d, 28));
-        ilp.rightMargin = dp(d, 12);
+        ilp.setMarginEnd(dp(d, 12));
         row.addView(icon, ilp);
 
         LinearLayout textCol = new LinearLayout(ctx);
         textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setDuplicateParentStateEnabled(true);
         row.addView(textCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView name = new TextView(ctx);
         name.setText(app.label);
         name.setTextSize(15f);
-        name.setTextColor(0xFFFFFFFF);
+        name.setTextColor(ctx.getColorStateList(AppleTvUi.rowTitleColorRes(reduceTransparency)));
         name.setTypeface(Typeface.SANS_SERIF, Typeface.NORMAL);
         name.setSingleLine(true);
+        name.setDuplicateParentStateEnabled(true);
         textCol.addView(name);
 
         if (app.lastUsedMs > 0L) {
             TextView sub = new TextView(ctx);
             sub.setText(LastOpened.describe(ctx, app.lastUsedMs));
             sub.setTextSize(12f);
-            sub.setTextColor(0xFFFFFFFF);
+            sub.setTextColor(ctx.getColorStateList(AppleTvUi.rowValueColorRes(reduceTransparency)));
             sub.setTypeface(Typeface.SANS_SERIF, Typeface.NORMAL);
             sub.setSingleLine(true);
+            sub.setDuplicateParentStateEnabled(true);
             textCol.addView(sub);
         }
 
         TextView action = new TextView(ctx);
         action.setText(R.string.ram_manager_app_info);
         action.setTextSize(13f);
-        action.setTextColor(0xFFA8C7FA);
+        action.setTextColor(ctx.getColorStateList(AppleTvUi.rowValueColorRes(reduceTransparency)));
         action.setTypeface(Typeface.SANS_SERIF, Typeface.NORMAL);
+        action.setDuplicateParentStateEnabled(true);
         row.addView(action);
 
         row.setOnClickListener(v -> {

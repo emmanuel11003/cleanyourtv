@@ -38,8 +38,13 @@ import java.util.Map;
  */
 public final class NotificationPanelActivity extends Activity implements GuardRevival.Callback {
 
+    private boolean animationsEnabled;
+    private boolean reducedMotion;
     private boolean animateTransitions;
     private boolean reduceTransparency;
+    private boolean closing;
+    private View scrimBackdrop;
+    private FrameLayout panel;
     private ScrollView scrollView;
     private LinearLayout listLayout;
     private LinearLayout emptyView;
@@ -61,9 +66,11 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Config cfg = Config.load(this);
+        animationsEnabled = cfg.animations;
+        reducedMotion = cfg.reducedMotion;
         animateTransitions = cfg.animations && !cfg.reducedMotion;
         reduceTransparency = cfg.reduceTransparency;
-        Motion.applyFadeTransition(this, animateTransitions);
+        Motion.applyNoneTransition(this);
         density = getResources().getDisplayMetrics().density;
         pm = getPackageManager();
 
@@ -75,14 +82,14 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         scrim.setOnClickListener(v -> closeWithMorph());
         scrim.setFocusable(false);
 
-        View scrimBackdrop = new View(this);
+        scrimBackdrop = new View(this);
         scrimBackdrop.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         scrimBackdrop.setBackgroundColor(reduceTransparency ? 0xCC06070A : 0x48000000);
         scrimBackdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         scrim.addView(scrimBackdrop);
 
-        FrameLayout panel = new FrameLayout(this);
+        panel = new FrameLayout(this);
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
                 dp(290), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END | Gravity.CENTER_VERTICAL);
         panelLp.topMargin = dp(16);
@@ -90,9 +97,9 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         panelLp.setMarginEnd(dp(24));
         panel.setLayoutParams(panelLp);
         panel.setBackgroundResource(AppleTvUi.panelBgRes(reduceTransparency));
-        panel.setPaddingRelative(dp(14), dp(18), dp(14), dp(14));
-        panel.setClipChildren(false);
-        panel.setClipToPadding(false);
+        panel.setPaddingRelative(dp(12), dp(16), dp(12), dp(14));
+        panel.setClipChildren(true);
+        panel.setClipToPadding(true);
         panel.setElevation(0f);
         panel.setOnClickListener(v -> {});
         panel.setFocusable(false);
@@ -102,14 +109,14 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         content.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setClipChildren(false);
-        content.setClipToPadding(false);
+        content.setClipChildren(true);
+        content.setClipToPadding(true);
         panel.addView(content);
 
         content.addView(buildHeader());
 
         View spacer = new View(this);
-        spacer.setLayoutParams(new LinearLayout.LayoutParams(1, dp(14)));
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(1, dp(10)));
         content.addView(spacer);
 
         // Center body area holding Access Off / Empty / List states
@@ -117,8 +124,8 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         body.setLayoutParams(bodyLp);
-        body.setClipChildren(false);
-        body.setClipToPadding(false);
+        body.setClipChildren(true);
+        body.setClipToPadding(true);
         content.addView(body);
 
         accessOffView = buildAccessOffView();
@@ -131,9 +138,8 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         scrollView.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         scrollView.setVerticalScrollBarEnabled(false);
-        scrollView.setClipChildren(false);
-        scrollView.setClipToPadding(false);
-        scrollView.setPadding(dp(2), dp(2), dp(2), dp(2));
+        scrollView.setClipChildren(true);
+        scrollView.setClipToPadding(true);
 
         listLayout = new LinearLayout(this);
         listLayout.setLayoutParams(new FrameLayout.LayoutParams(
@@ -141,12 +147,14 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         listLayout.setOrientation(LinearLayout.VERTICAL);
         listLayout.setClipChildren(false);
         listLayout.setClipToPadding(false);
+        listLayout.setPadding(dp(4), dp(4), dp(4), dp(4));
         scrollView.addView(listLayout);
         body.addView(scrollView);
 
         content.addView(buildFooter());
 
         setContentView(scrim);
+        Motion.animateDrawerOpen(scrimBackdrop, panel, animationsEnabled, reducedMotion, density);
     }
 
     private View buildHeader() {
@@ -299,11 +307,11 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(8);
-        lp.setMarginStart(dp(4));
+        lp.setMarginStart(dp(6));
         footer.setLayoutParams(lp);
         footer.setText("Notification Center");
-        footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        footer.setTextColor(0xFF5F6368);
+        footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        footer.setTextColor(0xFF7E8494);
         footer.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         return footer;
     }
@@ -342,10 +350,14 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
     }
 
     private void closeWithMorph() {
-        if (!isFinishing()) {
-            finish();
-            Motion.applyFadeTransition(this, animateTransitions);
-        }
+        if (closing || isFinishing()) return;
+        closing = true;
+        Motion.animateDrawerClose(scrimBackdrop, panel, animationsEnabled, reducedMotion, density, () -> {
+            if (!isFinishing()) {
+                finish();
+                Motion.applyNoneTransition(this);
+            }
+        });
     }
 
     private void ensureNotificationAccess() {
@@ -426,7 +438,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         row.setPadding(dp(12), dp(10), dp(12), dp(10));
         row.setFocusable(true);
         row.setClickable(true);
-        Motion.attachSmoothFocus(row, animateTransitions, 1.03f);
+        Motion.attachSmoothFocus(row, animateTransitions, 1.018f);
 
         ImageView iconView = new ImageView(this);
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(28), dp(28));
@@ -452,10 +464,18 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         TextView titleView = new TextView(this);
         titleView.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        titleView.setText((item.title != null && item.title.length() > 0) ? item.title : loadLabel(item.packageName));
+        String resolvedTitle = item.title != null ? item.title.toString().trim() : "";
+        if (resolvedTitle.isEmpty()) {
+            CharSequence appLabel = loadLabel(item.packageName);
+            resolvedTitle = appLabel != null ? appLabel.toString().trim() : "";
+        }
+        if (resolvedTitle.isEmpty()) {
+            resolvedTitle = item.packageName != null ? item.packageName : "";
+        }
+        titleView.setText(resolvedTitle);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         titleView.setTextColor(getColorStateList(AppleTvUi.tileTextColorRes(reduceTransparency)));
-        titleView.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        titleView.setTypeface(AppleTvUi.sansRegular());
         titleView.setMaxLines(1);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         titleView.setDuplicateParentStateEnabled(true);
@@ -539,11 +559,17 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         if (launch != null) {
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try {
-                startActivity(launch);
+                if (animateTransitions) {
+                    startActivity(launch, android.app.ActivityOptions.makeCustomAnimation(
+                            this, R.anim.app_open_enter, R.anim.app_open_exit).toBundle());
+                } else {
+                    startActivity(launch);
+                }
             } catch (ActivityNotFoundException | SecurityException ignored) {
             }
         }
         finish();
+        Motion.applyNoneTransition(this);
     }
 
     private int dp(int value) {

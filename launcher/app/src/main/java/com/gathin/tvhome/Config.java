@@ -466,28 +466,46 @@ final class Config {
     }
 
     private static final Object CACHE_LOCK = new Object();
+    private static final long FAST_CACHE_TTL_NS = 2_500_000_000L;
     private static Config cachedConfig;
     private static String cachedKey;
+    private static long cachedRev = Long.MIN_VALUE;
+    private static String cachedLocaleKey;
+    private static long cachedAtNs;
 
     static void invalidateCache() {
         synchronized (CACHE_LOCK) {
             cachedConfig = null;
             cachedKey = null;
+            cachedRev = Long.MIN_VALUE;
+            cachedLocaleKey = null;
+            cachedAtNs = 0L;
         }
     }
 
     static Config load(Context ctx) {
         if (ctx != null) {
             try {
-                File dir = dir(ctx);
-                File file = dir != null ? new File(dir, FILE_NAME) : null;
-                boolean mounted = Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState());
                 SharedPreferences sp = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE);
                 long rev = sp.getLong(SETTINGS_REVISION_KEY, 0L);
                 String localeKey = ctx.getResources().getConfiguration().getLocales().toLanguageTags();
+                long nowNs = System.nanoTime();
+                synchronized (CACHE_LOCK) {
+                    if (cachedConfig != null && rev == cachedRev
+                            && localeKey.equals(cachedLocaleKey)
+                            && (nowNs - cachedAtNs) < FAST_CACHE_TTL_NS) {
+                        return cachedConfig;
+                    }
+                }
+                File dir = dir(ctx);
+                File file = dir != null ? new File(dir, FILE_NAME) : null;
+                boolean mounted = Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState());
                 String key = rev + "|" + mounted + "|" + fileStamp(file) + "|" + localeKey;
                 synchronized (CACHE_LOCK) {
                     if (cachedConfig != null && key.equals(cachedKey)) {
+                        cachedRev = rev;
+                        cachedLocaleKey = localeKey;
+                        cachedAtNs = nowNs;
                         return cachedConfig;
                     }
                 }
@@ -495,6 +513,9 @@ final class Config {
                 synchronized (CACHE_LOCK) {
                     cachedConfig = loaded;
                     cachedKey = key;
+                    cachedRev = rev;
+                    cachedLocaleKey = localeKey;
+                    cachedAtNs = System.nanoTime();
                 }
                 return loaded;
             } catch (Throwable ignored) {

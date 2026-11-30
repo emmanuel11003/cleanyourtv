@@ -32,7 +32,37 @@ final class HomeMenus {
     }
 
     static PopupWindow glassPopup(MainActivity host, View panel, int width) {
-        final PopupWindow popup = new PopupWindow(panel, width, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        panel.forceHasOverlappingRendering(false);
+        final boolean[] dismissing = {false};
+        final PopupWindow popup = new PopupWindow(panel, width, ViewGroup.LayoutParams.WRAP_CONTENT, true) {
+            @Override
+            public void dismiss() {
+                if (dismissing[0] || !isShowing() || !host.animations) {
+                    super.dismiss();
+                    return;
+                }
+                dismissing[0] = true;
+                panel.animate().cancel();
+                panel.setPivotY(0f);
+                long dur = host.reducedMotion ? 65L : 115L;
+                panel.animate()
+                        .alpha(0f)
+                        .scaleY(host.reducedMotion ? 1f : 0.94f)
+                        .translationY(host.reducedMotion ? 0f : -6f * host.density)
+                        .setDuration(dur)
+                        .setInterpolator(DROP_INTERPOLATOR)
+                        .withEndAction(() -> {
+                            dismissing[0] = false;
+                            if (isShowing()) {
+                                try {
+                                    super.dismiss();
+                                } catch (IllegalArgumentException ignored) {
+                                }
+                            }
+                        })
+                        .start();
+            }
+        };
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); // needed for Back to dismiss
         popup.setOutsideTouchable(true);
         popup.setAnimationStyle(0);
@@ -78,10 +108,10 @@ final class HomeMenus {
 
     static View addSeparator(Context ctx, LinearLayout rows, float density) {
         View line = new View(ctx);
-        line.setBackgroundColor(0x1FFFFFFF);
+        line.setBackgroundColor(0x2CFFFFFF);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) density);
-        int m = (int) (6 * density), h = (int) (12 * density);
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, (int) density));
+        int m = (int) (2 * density), h = (int) (10 * density);
         lp.setMargins(h, m, h, m);
         rows.addView(line, lp);
         return line;

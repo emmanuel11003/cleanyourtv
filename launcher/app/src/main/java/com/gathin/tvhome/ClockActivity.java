@@ -36,14 +36,21 @@ public class ClockActivity extends Activity {
         justShown = true;
         Config cfg = Config.load(this);
         animateTransitions = cfg.animations && !cfg.reducedMotion;
-        Motion.applyFadeTransition(this, animateTransitions);
+        Motion.applyEnterTransition(this, animateTransitions);
         setContentView(R.layout.dream_clock);
+        getWindow().setFormat(android.graphics.PixelFormat.RGBA_8888);
         getWindow().setBackgroundDrawable(null);
-        ClockFormat.apply(getWindow().getDecorView(), Config.load(this).clockFormat);
+        ClockFormat.apply(getWindow().getDecorView(), cfg.clockFormat);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE);
         scene = new ClockScene(getWindow().getDecorView());
         scene.useHomeWallpaper(this);
+        View content = findViewById(R.id.dreamContent);
+        if (content != null && cfg.animations) {
+            content.setAlpha(0f);
+            content.animate().alpha(1f).setDuration(cfg.reducedMotion ? Motion.REDUCED_MS : 280L)
+                    .setInterpolator(Motion.EASE_OUT).start();
+        }
     }
 
     @Override
@@ -82,6 +89,6 @@ public class ClockActivity extends Activity {
     @Override
     public void finish() {
         super.finish();
-        Motion.applyFadeTransition(this, animateTransitions);
+        Motion.applyExitTransition(this, animateTransitions);
     }
 }

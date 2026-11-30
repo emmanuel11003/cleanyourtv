@@ -68,13 +68,19 @@ public final class WallpaperSyncActivity extends Activity {
         super.onCreate(savedInstanceState);
         Config cfg = Config.load(this);
         animateTransitions = cfg.animations && !cfg.reducedMotion;
-        Motion.applyFadeTransition(this, animateTransitions);
+        Motion.applyEnterTransition(this, animateTransitions);
         View root = buildLayout(cfg);
         setContentView(root);
         try {
             startForegroundService(new Intent(this, WallpaperSyncService.class));
         } catch (Throwable ignored) {
         }
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        Motion.applyExitTransition(this, animateTransitions);
     }
 
     @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
@@ -195,7 +201,7 @@ public final class WallpaperSyncActivity extends Activity {
             }
             refreshUi();
         });
-        row1.addView(toggleBtn, btnLp(d, true));
+        row1.addView(toggleBtn, btnLp(d, 156, true));
 
         TextView pinBtn = makeActionBtn(d, getString(R.string.sync_new_pin), reduceTransparency, v -> {
             if (service != null) {
@@ -203,7 +209,7 @@ public final class WallpaperSyncActivity extends Activity {
                 refreshUi();
             }
         });
-        row1.addView(pinBtn, btnLp(d, false));
+        row1.addView(pinBtn, btnLp(d, 188, false));
 
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
@@ -218,13 +224,13 @@ public final class WallpaperSyncActivity extends Activity {
             WallpaperSyncService.directClear(this, "home");
             Toast.makeText(this, R.string.sync_cleared, Toast.LENGTH_SHORT).show();
             refreshUi();
-        }), btnLp(d, true));
+        }), btnLp(d, 156, true));
 
         row2.addView(makeActionBtn(d, getString(R.string.sync_clear_ss), reduceTransparency, v -> {
             WallpaperSyncService.directClear(this, "screensaver");
             Toast.makeText(this, R.string.sync_cleared, Toast.LENGTH_SHORT).show();
             refreshUi();
-        }), btnLp(d, false));
+        }), btnLp(d, 188, false));
 
         int qrSide = Math.round(240 * d);
         qrView = new QrView(this);
@@ -245,15 +251,15 @@ public final class WallpaperSyncActivity extends Activity {
         b.setGravity(Gravity.CENTER);
         b.setFocusable(true);
         b.setClickable(true);
-        b.setPadding(Math.round(18 * d), Math.round(11 * d), Math.round(18 * d), Math.round(11 * d));
+        b.setPadding(Math.round(16 * d), Math.round(11 * d), Math.round(16 * d), Math.round(11 * d));
         b.setOnClickListener(listener);
-        Motion.attachSmoothFocus(b, animateTransitions, 1.045f);
+        Motion.attachSmoothFocus(b, animateTransitions, 1.02f);
         return b;
     }
 
-    private static LinearLayout.LayoutParams btnLp(float d, boolean endMargin) {
+    private static LinearLayout.LayoutParams btnLp(float d, int minWidthDp, boolean endMargin) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                Math.round(minWidthDp * d), ViewGroup.LayoutParams.WRAP_CONTENT);
         if (endMargin) lp.setMarginEnd(Math.round(12 * d));
         return lp;
     }

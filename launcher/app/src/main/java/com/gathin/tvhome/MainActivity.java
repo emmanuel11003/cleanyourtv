@@ -475,6 +475,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())
                     && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return;
             // In the background this only marks the tiles stale; onResume rebuilds them once.
+            AppAdapter.clearArtCache();
             if (!tileRefresh.onPackagesChanged()) return;
             reloadApps(false);
             if (appLibrary != null) appLibrary.refresh();
@@ -547,7 +548,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         settingsKeycodes = cfg.settingsKeycodes;
         settingsKeyPanel = cfg.settingsKeyPanel;
         settingsKeyClearTask = cfg.settingsKeyClearTask;
-        settingsKeyClearTask = cfg.settingsKeyClearTask;
         COLUMNS = cfg.columns;
         animations = cfg.animations;
         advancedEffects = cfg.animations && cfg.advancedEffects;
@@ -585,8 +585,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         backdropBaseColor = cfg.backgroundColor;
         root.setBackgroundColor(cfg.backgroundColor);
         // root fills the window with an opaque colour (Config keeps background_color opaque), so the window's own
-        // black under it is a second full-screen fill on every frame for nothing. The starting window still uses
-        // the theme's background, so launch looks the same.
+        // black under it is a second full-screen fill on every frame for nothing. RGBA_8888 matches Mali/HWC's
+        // native 32-bit framebuffer target (RGBX_8888 is not a hardware framebuffer target on mt5896/mali.mt5873).
         getWindow().setFormat(android.graphics.PixelFormat.RGBA_8888);
         getWindow().setBackgroundDrawable(null);
         FrameRateLock.apply(this);
@@ -826,7 +826,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // Item height follows the tile size, which follows the columns and the rows that must fit (AppAdapter.tileWidthPx).
             int inner = w - grid.getPaddingLeft() - grid.getPaddingRight();
             int tileW = AppAdapter.tileWidthPx(inner, h, COLUMNS, rowsBelowDock, cfg.dockTitle, cfg.dockRow, density);
-            int itemH = AppAdapter.itemHeightPx(AppAdapter.tileHeightPx(tileW), density);
+            int tileH = AppAdapter.tileHeightPx(tileW);
+            boolean resizedTiles = adapter.updateTileSize(tileW, tileH, inner, grid);
+            if (resizedTiles) {
+                glassShown = false;
+                grid.post(this::refitGlass);
+            }
+            int itemH = AppAdapter.itemHeightPx(tileH, density);
             int dockRow = itemH + (int) (AppAdapter.DOCK_EXTRA_DP * density);   // item height plus DockDecoration offsets
             int gridRows = itemH * rowsBelowDock;
             // Keep the hero below the header when the library is enabled on a short screen,
@@ -884,6 +890,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
                     dockReturning = false;
+                    if (glassShown) rv.post(MainActivity.this::refitGlass);
                 }
             }
 
@@ -1488,7 +1495,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** True when PackageManager reports apps changed since the last rebuild (one binder call). */
     private boolean packagesChangedSinceRebuild() {
         ChangedPackages changed = getPackageManager().getChangedPackages(packageSequence);
-        return changed != null && !changed.getPackageNames().isEmpty();
+        boolean dirty = changed != null && !changed.getPackageNames().isEmpty();
+        if (dirty) AppAdapter.clearArtCache();
+        return dirty;
     }
 
     private int currentPackageSequence(int since) {
@@ -1659,6 +1668,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // RUNNING_LOW and CRITICAL also arrive while Home is visible when an accessibility service keeps the
         // process in the foreground; never blank the screen the owner is looking at.
         if (!MemoryTrimPolicy.shouldRelease(level, started)) return;
+        AppAdapter.clearArtCache();
         adapter.clear();
         // Detach the adapter too: with Home stopped no layout pass runs, so the tile views (and the bitmaps
         // they hold) would stay attached until Home comes back. setAdapter(null) recycles them now.
@@ -4120,7 +4130,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             } else {
                 startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             }
-            Motion.applyFadeTransition(this, animations && !reducedMotion);
+            boolean isOverlay = intent.getComponent() != null
+                    && (QuickSettingsActivity.class.getName().equals(intent.getComponent().getClassName())
+                    || NotificationPanelActivity.class.getName().equals(intent.getComponent().getClassName()));
+            if (isOverlay) {
+                Motion.applyNoneTransition(this);
+            } else {
+                Motion.applyEnterTransition(this, animations && !reducedMotion);
+            }
         } catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
         }

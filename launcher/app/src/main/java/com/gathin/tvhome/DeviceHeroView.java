@@ -57,14 +57,15 @@ public final class DeviceHeroView extends View {
         float depth = side * 0.08f;
         skirtRect.set(left + side * 0.01f, top + depth, left + side * 0.99f, top + side + depth);
 
-        float shadowSpread = side * 0.14f;
-        shadowRect.set(left - shadowSpread, top + side * 0.18f,
-                left + side + shadowSpread, top + side + depth + shadowSpread * 1.1f);
+        float shadowSpread = side * 0.22f;
+        shadowRect.set(left - shadowSpread, top + side * 0.14f,
+                left + side + shadowSpread, top + side + depth + shadowSpread * 1.15f);
 
+        float shadowRadius = Math.min(shadowRect.width(), shadowRect.height()) * 0.48f;
         shadowPaint.setShader(new RadialGradient(
-                w * 0.5f, top + side * 0.64f, side * 0.72f,
-                new int[]{0xC0050608, 0x6007080B, 0x0007080B},
-                new float[]{0.35f, 0.72f, 1.0f},
+                shadowRect.centerX(), shadowRect.centerY(), Math.max(1f, shadowRadius),
+                new int[]{0xB0040507, 0x5506070A, 0x0007080B},
+                new float[]{0.32f, 0.68f, 0.96f},
                 Shader.TileMode.CLAMP));
 
         skirtPaint.setShader(new LinearGradient(

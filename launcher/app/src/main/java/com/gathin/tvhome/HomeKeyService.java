@@ -454,7 +454,11 @@ public class HomeKeyService extends AccessibilityService {
         open.addCategory(Intent.CATEGORY_HOME)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         try {
-            startActivity(open, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle());
+            Config cfg = Config.load(this);
+            boolean anim = cfg.animations && !cfg.reducedMotion;
+            startActivity(open, anim
+                    ? ActivityOptions.makeCustomAnimation(this, R.anim.screen_close_enter, R.anim.screen_close_exit).toBundle()
+                    : ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle());
             return;
         } catch (Throwable ignored) {
         }

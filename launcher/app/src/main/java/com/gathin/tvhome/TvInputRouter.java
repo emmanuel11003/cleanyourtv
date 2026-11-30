@@ -352,7 +352,7 @@ final class TvInputRouter {
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         popup.setWidth(Math.max(width, Math.min(panel.getMeasuredWidth(), (int) (360 * host.density))));
 
-        int alignment = host.getResources().getBoolean(R.bool.rtl_menu_bar) != underGear ? Gravity.END : Gravity.START;
+        int alignment = host.getResources().getBoolean(R.bool.rtl_menu_bar) ? Gravity.START : Gravity.END;
         HomeMenus.dropIn(popup, panel, anchor, alignment, host.density, host.animations, host.reducedMotion);
         for (int i = 0; i < rows.getChildCount(); i++) {
             View child = rows.getChildAt(i);

@@ -35,8 +35,24 @@ final class TopFade extends RecyclerView.ItemDecoration {
     }
 
     static void attach(RecyclerView grid, float length) {
-        grid.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        grid.addItemDecoration(new TopFade(length));
+        TopFade decoration = new TopFade(length);
+        syncLayer(grid, length);
+        grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                syncLayer(rv, length);
+            }
+        });
+        grid.addItemDecoration(decoration);
+    }
+
+    /** Only allocate the offscreen hardware layer while scrolled; at rest on the dock, draw directly to screen. */
+    private static void syncLayer(RecyclerView grid, float length) {
+        int desired = height(grid.computeVerticalScrollOffset(), length) > 0f
+                ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE;
+        if (grid.getLayerType() != desired) {
+            grid.setLayerType(desired, null);
+        }
     }
 
     /** How tall the fade is after scrolling {@code scrolled} pixels: nothing at rest, then up to {@code length}. */
@@ -47,7 +63,7 @@ final class TopFade extends RecyclerView.ItemDecoration {
     @Override
     public void onDrawOver(@NonNull Canvas c, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
         float fade = height(parent.computeVerticalScrollOffset(), length);
-        if (fade <= 0f) return;
+        if (fade <= 0f || parent.getLayerType() != View.LAYER_TYPE_HARDWARE) return;
         matrix.setScale(1f, fade / length);
         baseShader.setLocalMatrix(matrix);
         c.drawRect(0f, 0f, parent.getWidth(), fade, paint);

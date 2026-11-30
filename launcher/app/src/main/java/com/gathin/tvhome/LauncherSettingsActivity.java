@@ -120,6 +120,8 @@ public final class LauncherSettingsActivity extends Activity {
     private boolean anyChange;
 
     private View settingsRoot;
+    private View leftPane;
+    private View rightPane;
     private DeviceHeroView deviceHero;
     private View submenuHeroBox;
     private ImageView heroIcon;
@@ -139,6 +141,7 @@ public final class LauncherSettingsActivity extends Activity {
     private int pendingScrollY = -1;
     private int previewLoadGeneration;
     private Bitmap currentPreviewBitmap;
+    private boolean firstResume = true;
 
     @Override
     protected void attachBaseContext(Context base) {
@@ -151,11 +154,16 @@ public final class LauncherSettingsActivity extends Activity {
         choices = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE);
         config = Config.load(this);
         animateTransitions = config.animations && !config.reducedMotion;
-        Motion.applyFadeTransition(this, animateTransitions);
+        Motion.applyEnterTransition(this, animateTransitions);
         setContentView(R.layout.activity_launcher_settings);
+        getWindow().setFormat(android.graphics.PixelFormat.RGBA_8888);
         getWindow().setBackgroundDrawable(null);
 
         settingsRoot = findViewById(R.id.settingsRoot);
+        leftPane = findViewById(R.id.leftPane);
+        rightPane = findViewById(R.id.rightPane);
+        if (leftPane != null) leftPane.forceHasOverlappingRendering(false);
+        if (rightPane != null) rightPane.forceHasOverlappingRendering(false);
         deviceHero = findViewById(R.id.deviceHero);
         submenuHeroBox = findViewById(R.id.submenuHeroBox);
         heroIcon = findViewById(R.id.heroIcon);
@@ -208,18 +216,23 @@ public final class LauncherSettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (firstResume) {
+            firstResume = false;
+            UiFeedback.refresh(this);
+            return;
+        }
         UiFeedback.refresh(this);
         config = Config.load(this);
         animateTransitions = config.animations && !config.reducedMotion;
         applyRootBackdrop();
         if (pendingFocusKey != null || pendingScrollY >= 0) {
-            renderCurrentScreen(pendingFocusKey, pendingScrollY);
+            renderCurrentScreen(pendingFocusKey, pendingScrollY, false);
             pendingFocusKey = null;
             pendingScrollY = -1;
         } else if (!navStack.isEmpty()) {
             String curKey = currentFocusedKey();
             int curScroll = settingsScroll != null ? settingsScroll.getScrollY() : 0;
-            renderCurrentScreen(curKey, curScroll);
+            renderCurrentScreen(curKey, curScroll, false);
         }
     }
 
@@ -243,6 +256,23 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (deviceHero != null) {
+            deviceHero.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (deviceHero != null) {
+            deviceHero.setLayerType(View.LAYER_TYPE_NONE, null);
+        }
+        releaseWallpaperPreviewBitmap();
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         releaseWallpaperPreviewBitmap();
         super.onDestroy();
@@ -252,7 +282,7 @@ public final class LauncherSettingsActivity extends Activity {
     public void finish() {
         if (anyChange) setResult(RESULT_OK);
         super.finish();
-        Motion.applyFadeTransition(this, animateTransitions);
+        Motion.applyExitTransition(this, animateTransitions);
     }
 
     @Override
@@ -302,21 +332,58 @@ public final class LauncherSettingsActivity extends Activity {
     private void pushScreen(String screenId) {
         captureCurrentFocusToTop();
         navStack.add(new NavFrame(screenId, null, 0));
-        renderCurrentScreen(null, 0);
+        renderCurrentScreen(null, 0, false);
+        animateSubmenuTransition(1);
     }
 
     private boolean popScreen() {
         if (navStack.size() <= 1) return false;
         navStack.remove(navStack.size() - 1);
         NavFrame target = currentFrame();
-        renderCurrentScreen(target.focusedKey, target.scrollY);
+        renderCurrentScreen(target.focusedKey, target.scrollY, false);
+        animateSubmenuTransition(-1);
         return true;
     }
 
+    /** Seamless Apple TV-style directional slide + crossfade when drilling into or back out of submenus. */
+    private void animateSubmenuTransition(int direction) {
+        if (direction == 0 || config == null || !config.animations) return;
+        boolean rtl = getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        long dur = config.reducedMotion ? Motion.REDUCED_MS : (direction > 0 ? 190L : 170L);
+        if (rightPane != null) {
+            rightPane.animate().cancel();
+            rightPane.setAlpha(0f);
+            float dx = config.reducedMotion ? 0f
+                    : AppleTvUi.dp(this, direction > 0 ? 24 : -20) * (rtl ? -1f : 1f);
+            rightPane.setTranslationX(dx);
+            rightPane.animate()
+                    .alpha(1f)
+                    .translationX(0f)
+                    .setDuration(dur)
+                    .setInterpolator(Motion.EASE_OUT)
+                    .start();
+        }
+        if (leftPane != null) {
+            leftPane.animate().cancel();
+            leftPane.setAlpha(0f);
+            leftPane.animate()
+                    .alpha(1f)
+                    .setDuration(dur)
+                    .setInterpolator(Motion.EASE_OUT)
+                    .start();
+        }
+    }
+
     private void renderCurrentScreen(String restoreFocusKey, int restoreScrollY) {
-        config = Config.load(this);
-        animateTransitions = config.animations && !config.reducedMotion;
-        applyRootBackdrop();
+        renderCurrentScreen(restoreFocusKey, restoreScrollY, true);
+    }
+
+    private void renderCurrentScreen(String restoreFocusKey, int restoreScrollY, boolean reloadConfig) {
+        if (reloadConfig || config == null) {
+            config = Config.load(this);
+            animateTransitions = config.animations && !config.reducedMotion;
+            applyRootBackdrop();
+        }
 
         String screenId = currentFrame().id;
         renderedRows.clear();
@@ -585,7 +652,7 @@ public final class LauncherSettingsActivity extends Activity {
                 getString(R.string.set_reduce_transparency_desc), () -> pushScreen(SCR_ACCESSIBILITY));
         addNavRow("sys_language", "Language (Android Settings)", Locale.getDefault().getDisplayName(),
                 "Opens Android language preferences.", () -> launchAndroidSettings(Settings.ACTION_LOCALE_SETTINGS));
-        addNavRow("sec_about", getString(R.string.sec_about), "v8.0",
+        addNavRow("sec_about", getString(R.string.sec_about), "v8.1",
                 "Launcher version and TV hardware details.", () -> pushScreen(SCR_ABOUT));
     }
 
@@ -801,8 +868,12 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private void buildAboutScreen() {
-        addInfoRow("about_app", "Launcher", "CleanYourTV v8.0");
-        addInfoRow("about_device", "Device", Build.MANUFACTURER + " " + Build.MODEL);
+        addInfoRow("about_app", "Launcher", "CleanYourTV v8.1");
+        String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
+        String mdl = Build.MODEL != null ? Build.MODEL.trim() : "";
+        String deviceName = (!mfg.isEmpty() && mdl.toLowerCase(Locale.ROOT).startsWith(mfg.toLowerCase(Locale.ROOT)))
+                ? mdl : (mfg.isEmpty() ? mdl : mfg + " " + mdl);
+        addInfoRow("about_device", "Device", deviceName);
         addInfoRow("about_android", "Android Version", "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
         addInfoRow("about_theme", "Theme Overlay", config.overlayApplied ? "Active (config.json)" : "Built-in defaults");
     }
@@ -1709,7 +1780,7 @@ public final class LauncherSettingsActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(title);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
-        tv.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        tv.setTypeface(AppleTvUi.sansRegular());
         tv.setSingleLine(true);
         tv.setEllipsize(TextUtils.TruncateAt.END);
         tv.setDuplicateParentStateEnabled(true);
@@ -1720,7 +1791,7 @@ public final class LauncherSettingsActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(value);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        tv.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        tv.setTypeface(AppleTvUi.sansRegular());
         tv.setSingleLine(true);
         tv.setEllipsize(TextUtils.TruncateAt.END);
         tv.setMaxWidth(AppleTvUi.dp(this, 180));
@@ -1785,7 +1856,14 @@ public final class LauncherSettingsActivity extends Activity {
         pendingScrollY = settingsScroll != null ? settingsScroll.getScrollY() : 0;
         try {
             startActivity(intent);
-            Motion.applyFadeTransition(this, animateTransitions);
+            boolean isOverlay = intent.getComponent() != null
+                    && (QuickSettingsActivity.class.getName().equals(intent.getComponent().getClassName())
+                    || NotificationPanelActivity.class.getName().equals(intent.getComponent().getClassName()));
+            if (isOverlay) {
+                Motion.applyNoneTransition(this);
+            } else {
+                Motion.applyEnterTransition(this, animateTransitions);
+            }
         } catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
         }
@@ -1885,7 +1963,18 @@ public final class LauncherSettingsActivity extends Activity {
                 }
                 Bitmap old = currentPreviewBitmap;
                 currentPreviewBitmap = bmp;
+                wallpaperPreviewImg.animate().cancel();
                 wallpaperPreviewImg.setImageBitmap(bmp);
+                if (config != null && config.animations) {
+                    wallpaperPreviewImg.setAlpha(0.3f);
+                    wallpaperPreviewImg.animate()
+                            .alpha(1f)
+                            .setDuration(config.reducedMotion ? Motion.REDUCED_MS : 160L)
+                            .setInterpolator(Motion.EASE_OUT)
+                            .start();
+                } else {
+                    wallpaperPreviewImg.setAlpha(1f);
+                }
                 if (old != null && old != bmp) old.recycle();
             });
         });
