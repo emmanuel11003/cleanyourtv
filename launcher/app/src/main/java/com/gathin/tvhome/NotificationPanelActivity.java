@@ -38,11 +38,15 @@ import java.util.Map;
  */
 public final class NotificationPanelActivity extends Activity implements GuardRevival.Callback {
 
+    static final String EXTRA_FROM_QUICK_SETTINGS = "from_quick_settings";
+
     private boolean animationsEnabled;
     private boolean reducedMotion;
     private boolean animateTransitions;
     private boolean reduceTransparency;
+    private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
     private boolean closing;
+    private final int[] drawerAnimToken = {0};
     private View scrimBackdrop;
     private FrameLayout panel;
     private ScrollView scrollView;
@@ -70,6 +74,8 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         reducedMotion = cfg.reducedMotion;
         animateTransitions = cfg.animations && !cfg.reducedMotion;
         reduceTransparency = cfg.reduceTransparency;
+        palette = TvOsTheme.resolve(this, cfg);
+        AppleTvUi.invalidatePaletteCaches();
         Motion.applyNoneTransition(this);
         density = getResources().getDisplayMetrics().density;
         pm = getPackageManager();
@@ -85,18 +91,18 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         scrimBackdrop = new View(this);
         scrimBackdrop.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        scrimBackdrop.setBackgroundColor(reduceTransparency ? 0xCC06070A : 0x48000000);
+        scrimBackdrop.setBackgroundColor(palette.scrimColor);
         scrimBackdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         scrim.addView(scrimBackdrop);
 
         panel = new FrameLayout(this);
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
-                dp(290), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END | Gravity.CENTER_VERTICAL);
-        panelLp.topMargin = dp(16);
-        panelLp.bottomMargin = dp(16);
+                dp(316), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END | Gravity.CENTER_VERTICAL);
+        panelLp.topMargin = dp(18);
+        panelLp.bottomMargin = dp(18);
         panelLp.setMarginEnd(dp(24));
         panel.setLayoutParams(panelLp);
-        panel.setBackgroundResource(AppleTvUi.panelBgRes(reduceTransparency));
+        panel.setBackground(AppleTvUi.panelDrawable(this, palette));
         panel.setPaddingRelative(dp(12), dp(16), dp(12), dp(14));
         panel.setClipChildren(true);
         panel.setClipToPadding(true);
@@ -138,6 +144,8 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         scrollView.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         scrollView.setVerticalScrollBarEnabled(false);
+        scrollView.setVerticalFadingEdgeEnabled(true);
+        scrollView.setFadingEdgeLength(dp(18));
         scrollView.setClipChildren(true);
         scrollView.setClipToPadding(true);
 
@@ -147,14 +155,20 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         listLayout.setOrientation(LinearLayout.VERTICAL);
         listLayout.setClipChildren(false);
         listLayout.setClipToPadding(false);
-        listLayout.setPadding(dp(4), dp(4), dp(4), dp(4));
+        listLayout.setPadding(dp(6), dp(4), dp(6), dp(6));
         scrollView.addView(listLayout);
         body.addView(scrollView);
 
         content.addView(buildFooter());
 
         setContentView(scrim);
-        Motion.animateDrawerOpen(scrimBackdrop, panel, animationsEnabled, reducedMotion, density);
+        boolean fromQuickSettings = getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_FROM_QUICK_SETTINGS, false);
+        if (fromQuickSettings) {
+            Motion.animateDrawerSwapIn(scrimBackdrop, panel, animationsEnabled, reducedMotion, density, drawerAnimToken);
+        } else {
+            Motion.animateDrawerOpen(scrimBackdrop, panel, animationsEnabled, reducedMotion, density, drawerAnimToken, false);
+        }
     }
 
     private View buildHeader() {
@@ -171,7 +185,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         TextView date = new TextView(this);
         date.setText(DateFormat.getDateInstance(DateFormat.FULL).format(new Date()).toUpperCase(Locale.getDefault()));
         date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        date.setTextColor(0xFFA8C7FA);
+        date.setTextColor(palette.accent);
         date.setLetterSpacing(0.08f);
         date.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         date.setSingleLine(true);
@@ -191,9 +205,9 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         clearAllBtn.setId(View.generateViewId());
         clearAllBtn.setText("Clear all");
         clearAllBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        clearAllBtn.setTextColor(getColorStateList(AppleTvUi.tileTextColorRes(reduceTransparency)));
+        clearAllBtn.setTextColor(AppleTvUi.tileTextColors(palette));
         clearAllBtn.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        clearAllBtn.setBackgroundResource(AppleTvUi.tileBgRes(reduceTransparency));
+        clearAllBtn.setBackground(AppleTvUi.tileDrawable(this, palette));
         clearAllBtn.setPaddingRelative(dp(12), dp(6), dp(12), dp(6));
         clearAllBtn.setFocusable(true);
         clearAllBtn.setClickable(true);
@@ -212,7 +226,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         TextView title = new TextView(this);
         title.setText(R.string.tile_notifications);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
-        title.setTextColor(0xFFE3E2E6);
+        title.setTextColor(palette.textPrimary);
         title.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
@@ -234,6 +248,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         box.setGravity(Gravity.CENTER);
         box.setOrientation(LinearLayout.VERTICAL);
+        box.setPaddingRelative(dp(6), dp(4), dp(6), dp(4));
         box.setClipChildren(false);
         box.setClipToPadding(false);
 
@@ -241,7 +256,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         card.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackgroundResource(AppleTvUi.tileBgRes(reduceTransparency));
+        card.setBackground(AppleTvUi.tileDrawable(this, palette));
         card.setPadding(dp(14), dp(14), dp(14), dp(14));
         card.setFocusable(true);
         card.setClickable(true);
@@ -258,7 +273,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         TextView head = new TextView(this);
         head.setText("Notification access is off");
         head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        head.setTextColor(getColorStateList(AppleTvUi.tileTextColorRes(reduceTransparency)));
+        head.setTextColor(AppleTvUi.tileTextColors(palette));
         head.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         head.setDuplicateParentStateEnabled(true);
         card.addView(head);
@@ -266,7 +281,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         TextView sub = new TextView(this);
         sub.setText("Press OK to grant access in Settings");
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        sub.setTextColor(getColorStateList(AppleTvUi.tileSubColorRes(reduceTransparency)));
+        sub.setTextColor(AppleTvUi.tileSubColors(palette));
         sub.setDuplicateParentStateEnabled(true);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -287,14 +302,14 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
 
         ImageView bell = new ImageView(this);
         bell.setImageResource(R.drawable.ic_notifications);
-        bell.setImageTintList(ColorStateList.valueOf(0xFFA8C7FA));
+        bell.setImageTintList(ColorStateList.valueOf(palette.accent));
         LinearLayout.LayoutParams bellLp = new LinearLayout.LayoutParams(dp(36), dp(36));
         box.addView(bell, bellLp);
 
         TextView txt = new TextView(this);
         txt.setText("No notifications");
         txt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        txt.setTextColor(0xFFC4C6D0);
+        txt.setTextColor(palette.textSecondary);
         LinearLayout.LayoutParams txtLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         txtLp.topMargin = dp(10);
@@ -311,7 +326,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         footer.setLayoutParams(lp);
         footer.setText("Notification Center");
         footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        footer.setTextColor(0xFF7E8494);
+        footer.setTextColor(palette.textMuted);
         footer.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         return footer;
     }
@@ -331,12 +346,30 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (closing && !isFinishing()) {
+            closing = false;
+            Motion.animateDrawerOpen(scrimBackdrop, panel, animationsEnabled, reducedMotion, density, drawerAnimToken, true);
+            return;
+        }
+        closeWithMorph();
+    }
+
+    @Override
+    protected void onStop() {
+        Motion.cancelDrawer(scrimBackdrop, panel, drawerAnimToken);
+        super.onStop();
+    }
+
+    @Override
     public void onBackPressed() {
         closeWithMorph();
     }
 
     @Override
     protected void onDestroy() {
+        Motion.cancelDrawer(scrimBackdrop, panel, drawerAnimToken);
         super.onDestroy();
         iconCache.clear();
         labelCache.clear();
@@ -352,7 +385,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
     private void closeWithMorph() {
         if (closing || isFinishing()) return;
         closing = true;
-        Motion.animateDrawerClose(scrimBackdrop, panel, animationsEnabled, reducedMotion, density, () -> {
+        Motion.animateDrawerClose(scrimBackdrop, panel, animationsEnabled, reducedMotion, density, drawerAnimToken, () -> {
             if (!isFinishing()) {
                 finish();
                 Motion.applyNoneTransition(this);
@@ -415,15 +448,28 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         scrollView.setVisibility(View.VISIBLE);
         clearAllBtn.setVisibility(View.VISIBLE);
 
+        String focusedNotifKey = null;
+        View curFocus = getCurrentFocus();
+        if (curFocus != null && curFocus.getTag() instanceof String) {
+            focusedNotifKey = (String) curFocus.getTag();
+        }
+        boolean keepClearFocus = curFocus == clearAllBtn;
+
         listLayout.removeAllViews();
         View firstRow = null;
+        View restoreRow = null;
         long now = System.currentTimeMillis();
         for (int i = 0; i < items.size(); i++) {
-            View row = buildRow(items.get(i), now);
+            GuardRevival.Item it = items.get(i);
+            View row = buildRow(it, now);
+            row.setTag(it.key);
             listLayout.addView(row);
             if (firstRow == null) firstRow = row;
+            if (focusedNotifKey != null && focusedNotifKey.equals(it.key)) restoreRow = row;
         }
-        if (firstRow != null) firstRow.requestFocus();
+        if (keepClearFocus) clearAllBtn.requestFocus();
+        else if (restoreRow != null) restoreRow.requestFocus();
+        else if (firstRow != null) firstRow.requestFocus();
     }
 
     private View buildRow(GuardRevival.Item item, long now) {
@@ -434,7 +480,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         row.setLayoutParams(rowLp);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackgroundResource(AppleTvUi.tileBgRes(reduceTransparency));
+        row.setBackground(AppleTvUi.tileDrawable(this, palette));
         row.setPadding(dp(12), dp(10), dp(12), dp(10));
         row.setFocusable(true);
         row.setClickable(true);
@@ -474,7 +520,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         }
         titleView.setText(resolvedTitle);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        titleView.setTextColor(getColorStateList(AppleTvUi.tileTextColorRes(reduceTransparency)));
+        titleView.setTextColor(AppleTvUi.tileTextColors(palette));
         titleView.setTypeface(AppleTvUi.sansRegular());
         titleView.setMaxLines(1);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
@@ -491,7 +537,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
                 : DateUtils.getRelativeTimeSpanString(item.postTime, now,
                         DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE));
         timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        timeView.setTextColor(getColorStateList(AppleTvUi.tileSubColorRes(reduceTransparency)));
+        timeView.setTextColor(AppleTvUi.tileSubColors(palette));
         timeView.setDuplicateParentStateEnabled(true);
         topLine.addView(timeView);
         textCol.addView(topLine);
@@ -504,7 +550,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
             bodyView.setLayoutParams(bodyLp);
             bodyView.setText(item.text);
             bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-            bodyView.setTextColor(getColorStateList(AppleTvUi.tileSubColorRes(reduceTransparency)));
+            bodyView.setTextColor(AppleTvUi.tileSubColors(palette));
             bodyView.setMaxLines(2);
             bodyView.setEllipsize(TextUtils.TruncateAt.END);
             bodyView.setDuplicateParentStateEnabled(true);
@@ -559,7 +605,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         if (launch != null) {
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try {
-                if (animateTransitions) {
+                if (animateTransitions && Motion.animatorsEnabled()) {
                     startActivity(launch, android.app.ActivityOptions.makeCustomAnimation(
                             this, R.anim.app_open_enter, R.anim.app_open_exit).toBundle());
                 } else {

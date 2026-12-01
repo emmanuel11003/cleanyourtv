@@ -16,6 +16,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ChangedPackages;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -29,6 +30,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.TransitionDrawable;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
@@ -188,7 +190,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private String heroArtKey;
     private int heroArtGen;
     private Runnable heroArtPending;
+    private Runnable heroArtTransitionCleanup;
+    private static final long HERO_ART_DWELL_MS = 95L;
+    private static final int HERO_ART_CROSSFADE_MS = 160;
+    private static final String STATE_LAST_FOCUSED_KEY = "last_focused_key";
+    private static final String STATE_LAST_FOCUSED_POS = "last_focused_pos";
+    private static final String STATE_SCROLL_POS = "grid_scroll_pos";
+    private static final String STATE_SCROLL_OFFSET = "grid_scroll_offset";
+    private boolean restoredFromState;
+    private int restoredScrollPos = RecyclerView.NO_POSITION;
+    private int restoredScrollOffset;
     private static final ForegroundColorSpan HERO_META_SPAN = new ForegroundColorSpan(0xFFFFFFFF);
+    private static final ForegroundColorSpan HERO_META_SPAN_LIGHT = new ForegroundColorSpan(0xFF11151F);
     /** The focus glow's colour while the cinematic shelf tints it, 0 for plain white glass. */
     private int glassAccent;
     private int ambientColor = -1;
@@ -214,6 +227,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private final Paint backdropScrimPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
     private HeroDotsDrawable heroDotsDrawable;
     private DockDecoration dockDecoration;
+    private Config cfg;
+    private TvOsTheme.Palette activePalette = TvOsTheme.DARK_GLASS;
+    private final List<AdaptiveGlassDrawable> glassPills = new ArrayList<>();
+    private boolean customWallpaperActive;
+    private final Runnable appearanceBoundaryCheck = this::checkAppearanceBoundary;
     /** config.xml glow_snap: the glow takes a new colour in one frame instead of the dip-and-fade. */
     private boolean glowSnap;
     private boolean heroShown;
@@ -514,6 +532,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (festive) updateWifiLabel();
             sky.update();
             wallpaperPlayer.update();
+            checkAppearanceBoundary();
             handler.postDelayed(this, MINUTE_MS);
         }
     };
@@ -526,6 +545,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            restoredFromState = true;
+            String savedKey = savedInstanceState.getString(STATE_LAST_FOCUSED_KEY);
+            if (savedKey != null) lastFocusedKey = savedKey;
+            lastFocused = savedInstanceState.getInt(STATE_LAST_FOCUSED_POS, lastFocused);
+            restoredScrollPos = savedInstanceState.getInt(STATE_SCROLL_POS, RecyclerView.NO_POSITION);
+            restoredScrollOffset = savedInstanceState.getInt(STATE_SCROLL_OFFSET, 0);
+        }
         setContentView(R.layout.activity_main);
         density = getResources().getDisplayMetrics().density;
         topBarView = findViewById(R.id.topBar);
@@ -533,6 +560,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (rawClock instanceof LiveClockView) liveClockView = (LiveClockView) rawClock;
         // config.xml, overlaid by config.json from a pushed theme (see Config and tools/theme.sh).
         Config cfg = Config.load(this);
+        this.cfg = cfg;
         homeAppKeys = RemoteKeys.parseAppKeys(cfg.appKeys);
         clockFormat = cfg.clockFormat;
         ClockFormat.apply(getWindow().getDecorView(), clockFormat);
@@ -582,8 +610,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
         root = findViewById(R.id.root);
         UiFeedback.refresh(this);
-        backdropBaseColor = cfg.backgroundColor;
-        root.setBackgroundColor(cfg.backgroundColor);
+        activePalette = TvOsTheme.resolve(this, cfg);
+        boolean hasWallpaper = cfg.wallpaperEnabled;
+        boolean customWallpaper = hasWallpaper;
+        customWallpaperActive = hasWallpaper;
+        backdropBaseColor = (activePalette.light && !customWallpaperActive && cfg.skyIntensity == 0)
+                ? activePalette.screenBgTop : cfg.backgroundColor;
+        root.setBackgroundColor(backdropBaseColor);
         // root fills the window with an opaque colour (Config keeps background_color opaque), so the window's own
         // black under it is a second full-screen fill on every frame for nothing. RGBA_8888 matches Mali/HWC's
         // native 32-bit framebuffer target (RGBX_8888 is not a hardware framebuffer target on mt5896/mali.mt5873).
@@ -592,9 +625,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         FrameRateLock.apply(this);
         MemoryBooster.registerTrimHook(ramBoostHook);
         wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
-        boolean hasWallpaper = cfg.wallpaperEnabled && !cfg.wallpapers.isEmpty();
-        boolean customWallpaper = hasWallpaper
-                && getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE).contains(Config.WALLPAPER_CHOICE_KEY);
         sky = findViewById(R.id.sky);
         sky.setIntensity(customWallpaper ? 0 : cfg.skyIntensity);
         singlePassBackdrop = !hasWallpaper && cfg.skyIntensity == 0;
@@ -603,6 +633,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         glass = findViewById(R.id.glass);
         glass.setStyle(cfg.glassStyle);
+        glass.setPalette(activePalette);
         if (festive) glass.setAccent(festival.accentColor());
         ambient = findViewById(R.id.ambient);
         // The glow is one bitmap, so its alpha can be applied while drawing it. Otherwise every frame of
@@ -610,7 +641,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         ambient.forceHasOverlappingRendering(false);
         ambientGlow = cfg.ambientGlow && !customWallpaper;
         glowSnap = cfg.glowSnap;
-        appGlow = cfg.appGlow && !customWallpaper;
+        appGlow = cfg.appGlow;
         if (!ambientGlow || singlePassBackdrop) ambient.setVisibility(View.GONE);
         heroName = findViewById(R.id.heroName);
         hero = findViewById(R.id.hero);
@@ -623,7 +654,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         cinematic = cfg.cinematicHome;
         glowStyle = cfg.glowStyle;
         heroDotsShown = cfg.cinematicDots;
-        cinematicWhiteFocus = cfg.cinematicWhiteFocus || customWallpaper;
+        cinematicWhiteFocus = cfg.cinematicWhiteFocus;
         heroArtAlpha = customWallpaper ? 0f : (cfg.cinematicArt / 100f) * 0.42f;
         if (cinematic) setUpCinematicShelf(cfg.cinematicScrim);
         // dock_title false: the name above the dock (and the cinematic lines under it) never shows; the glow
@@ -791,6 +822,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (dockRow) {
             dockDecoration = new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity,
                     cfg.dockGlass, cfg.dockEvenPadding, cfg.dockBand, singleRow, cfg.dockBandAll);
+            dockDecoration.setPalette(activePalette);
             grid.addItemDecoration(dockDecoration);
         }
         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
@@ -954,10 +986,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (reducedMotion) {
                 Motion.reduce(s);
             } else if (!focusOvershoot) {
-                s.setSpring(new SpringForce().setStiffness(advancedEffects ? 520f : 440f).setDampingRatio(1f));
+                s.setSpring(new SpringForce().setStiffness(620f).setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
             } else {
-                s.setSpring(new SpringForce().setStiffness(advancedEffects ? 320f : 260f)
-                        .setDampingRatio(advancedEffects ? 0.76f : 0.58f));
+                s.setSpring(new SpringForce().setStiffness(520f).setDampingRatio(0.78f));
             }
         }
 
@@ -1016,14 +1047,21 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         View topBar = findViewById(R.id.topBar);
         if (topBar != null) {
-            topBar.setBackground(new AdaptiveGlassDrawable(0xFFFFFFFF, density, 24f * density, false, false));
+            AdaptiveGlassDrawable barGlass = new AdaptiveGlassDrawable(0xFFFFFFFF, density, 24f * density, false, false);
+            barGlass.setPalette(activePalette);
+            glassPills.add(barGlass);
+            topBar.setBackground(barGlass);
         }
-        for (View pill : new View[]{btnNowPlaying, btnSearch, btnInputs, btnWifi, btnVpn, btnLibraryTop, btnSettings}) {
+        for (View pill : new View[]{btnNowPlaying, btnSearch, btnInputs, btnWifi, btnVpn, btnLibraryTop, btnSettings, btnReorder}) {
             if (pill != null) {
-                pill.setBackground(new AdaptiveGlassDrawable(0xFFFFFFFF, density, 19f * density, false, true));
+                AdaptiveGlassDrawable pillGlass = new AdaptiveGlassDrawable(0xFFFFFFFF, density, 19f * density, false, true);
+                pillGlass.setPalette(activePalette);
+                glassPills.add(pillGlass);
+                pill.setBackground(pillGlass);
             }
         }
         addTopBarApps(cfg.topBarApps, cfg.launchActions);
+        applyAppearancePalette(activePalette);
         iconOnlyButtons = cfg.iconOnlyButtons;
         topMenu = cfg.topMenu;
         wifiIconOnly = iconOnlyButtons && cfg.wifiLabelWidth <= 0;
@@ -1261,6 +1299,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * never comes this way, so returning to the app you left from is unchanged (#118).
      */
     @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (lastFocusedKey != null) outState.putString(STATE_LAST_FOCUSED_KEY, lastFocusedKey);
+        outState.putInt(STATE_LAST_FOCUSED_POS, lastFocused);
+        if (grid != null && grid.getLayoutManager() instanceof GridLayoutManager) {
+            GridLayoutManager lm = (GridLayoutManager) grid.getLayoutManager();
+            int first = lm.findFirstVisibleItemPosition();
+            View firstView = first != RecyclerView.NO_POSITION ? lm.findViewByPosition(first) : null;
+            if (first != RecyclerView.NO_POSITION && firstView != null) {
+                int offset = singleRow && rtlAppGrid
+                        ? grid.getWidth() - grid.getPaddingRight() - lm.getDecoratedRight(firstView)
+                        : singleRow ? lm.getDecoratedLeft(firstView) - grid.getPaddingLeft()
+                        : lm.getDecoratedTop(firstView) - grid.getPaddingTop();
+                outState.putInt(STATE_SCROLL_POS, first);
+                outState.putInt(STATE_SCROLL_OFFSET, offset);
+            }
+        }
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (openReorderIfAsked(intent)) return;
@@ -1269,15 +1327,22 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (openInputsIfAsked(intent)) return;
         if (intent == null || !intent.hasCategory(Intent.CATEGORY_HOME)) return;
         if (gameDay != null && !stopped) gameDay.read();
-        grid.scrollToPosition(0);
-        lastFocused = 0;
-        lastFocusedKey = adapter.getItemCount() > 0 ? adapter.keyAt(0) : null;
-        if (stopped) {
+        boolean launching = adapter != null && adapter.launchController.isLaunching();
+        if (launching) {
+            adapter.launchController.cancelLaunch();
+        }
+        if (stopped || launching) {
+            // Returning from an external app or cancelling an in-flight launch: preserve last focused app and scroll.
             tileRefresh.onHomeAgain();
-        } else {
-            // Still on screen (the quick panel was over it, or Home was already in front): the tiles are current,
-            // so only go back to the first one; rebuilding would replay the entrance animation for nothing.
+        } else if (resumed) {
+            // Already on Home: return smoothly to the first dock tile.
+            grid.scrollToPosition(0);
+            lastFocused = 0;
+            lastFocusedKey = adapter.getItemCount() > 0 ? adapter.keyAt(0) : null;
             grid.post(() -> focusTile(0));
+        } else {
+            // Returning from a translucent overlay (e.g. Quick Settings): keep current focus without jumping to tile 0.
+            grid.post(this::restoreFocus);
         }
     }
 
@@ -1324,6 +1389,113 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        checkAppearanceBoundary();
+    }
+
+    private void scheduleAppearanceBoundary() {
+        handler.removeCallbacks(appearanceBoundaryCheck);
+        if (cfg != null && TvOsTheme.APPEARANCE_AUTO.equals(cfg.appearance)) {
+            handler.postDelayed(appearanceBoundaryCheck, TvOsTheme.msUntilNextBoundary(this));
+        }
+    }
+
+    private void checkAppearanceBoundary() {
+        if (cfg == null) return;
+        TvOsTheme.Palette next = TvOsTheme.resolve(this, cfg);
+        if (next.id != activePalette.id) {
+            applyAppearancePalette(next);
+        }
+        if (TvOsTheme.APPEARANCE_AUTO.equals(cfg.appearance)) {
+            scheduleAppearanceBoundary();
+        }
+    }
+
+    private void applyAppearancePalette(TvOsTheme.Palette p) {
+        if (p == null) return;
+        activePalette = p;
+        AppleTvUi.invalidatePaletteCaches();
+        if (glass != null) glass.setPalette(p);
+        if (dockDecoration != null) {
+            dockDecoration.setPalette(p);
+            if (grid != null) grid.invalidateItemDecorations();
+        }
+        for (int i = 0; i < glassPills.size(); i++) {
+            glassPills.get(i).setPalette(p);
+        }
+
+        ColorStateList pillInk = AppleTvUi.pillTextColors(p);
+        View btnSettings = findViewById(R.id.btnSettings);
+        for (View v : new View[]{btnNowPlaying, btnSearch, btnInputs, btnWifi, btnVpn, btnLibraryTop, btnReorder, btnSettings}) {
+            if (v instanceof TextView) {
+                TextView tv = (TextView) v;
+                tv.setTextColor(pillInk);
+                tv.setCompoundDrawableTintList(pillInk);
+            } else if (v instanceof ImageView) {
+                ((ImageView) v).setImageTintList(pillInk);
+            }
+        }
+        if (cfg != null && cfg.wifiStatusColor) wifiPlainTint = pillInk;
+        if (iconOnlyVpn) vpnPlainInk = pillInk;
+        for (View v : topAppButtons) {
+            if (v instanceof TextView) {
+                ((TextView) v).setTextColor(pillInk);
+            }
+        }
+
+        if (singlePassBackdrop && cfg != null) {
+            backdropBaseColor = p.light ? p.screenBgTop : cfg.backgroundColor;
+            if (root != null) root.setBackgroundColor(backdropBaseColor);
+            renderSinglePassBackdrop();
+        }
+        boolean lightHeader = p.light;
+        int headerPrimary = lightHeader ? p.textPrimary : Color.WHITE;
+        int headerSecondary = lightHeader ? p.textSecondary : (cfg != null && cfg.headerWhite ? Color.WHITE : 0xCCFFFFFF);
+        View clock = findViewById(R.id.clock);
+        if (clock instanceof TextView) ((TextView) clock).setTextColor(headerPrimary);
+        View ampm = findViewById(R.id.ampm);
+        if (ampm instanceof TextView) ((TextView) ampm).setTextColor(headerSecondary);
+        View date = findViewById(R.id.date);
+        if (date instanceof TextView) ((TextView) date).setTextColor(headerSecondary);
+        View divider = findViewById(R.id.clockDivider);
+        if (divider != null) divider.setBackgroundColor(lightHeader ? p.dividerColor : (cfg != null && cfg.headerWhite ? Color.WHITE : 0x66FFFFFF));
+        if (stats != null) stats.setTextColor(headerSecondary);
+        if (greeting != null && !festive) {
+            greetingColor = headerSecondary;
+            greeting.setTextColor(headerSecondary);
+        }
+
+        boolean lightCanvas = lightHomeCanvas();
+        boolean wpShadow = !lightCanvas && customWallpaperActive;
+        int primaryInk = lightCanvas ? p.textPrimary : Color.WHITE;
+        int secondaryInk = lightCanvas ? p.textSecondary : (cfg != null && cfg.headerWhite ? Color.WHITE : 0xCCFFFFFF);
+        if (heroName != null) {
+            heroName.setTextColor(primaryInk);
+            heroName.setShadowLayer(wpShadow ? 6f * density : 0f, 0f, wpShadow ? 2f * density : 0f, wpShadow ? 0x66000000 : 0);
+        }
+        if (heroMeta != null) {
+            heroMeta.setTextColor(lightCanvas ? p.textSecondary : 0xD9FFFFFF);
+            heroMeta.setShadowLayer(wpShadow ? 4f * density : 0f, 0f, wpShadow ? 1.5f * density : 0f, wpShadow ? 0x66000000 : 0);
+        }
+        if (adapter != null) adapter.setTileNameColor(primaryInk, wpShadow, grid);
+        if (cinematic && heroMeta != null && adapter != null && lastFocused >= 0 && lastFocused < adapter.appCount()) {
+            updateHeroMeta(lastFocused);
+        }
+        if (heroDotsDrawable != null) heroDotsDrawable.setLight(lightCanvas);
+        View rk = findViewById(R.id.raceKicker);
+        if (rk instanceof TextView) ((TextView) rk).setTextColor(secondaryInk);
+        View rh = findViewById(R.id.raceHeadline);
+        if (rh instanceof TextView) ((TextView) rh).setTextColor(primaryInk);
+        View rs = findViewById(R.id.raceSessions);
+        if (rs instanceof TextView) ((TextView) rs).setTextColor(secondaryInk);
+    }
+
+    private boolean lightHomeCanvas() {
+        return singlePassBackdrop && activePalette != null && activePalette.light && !customWallpaperActive;
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         UiFeedback.refresh(this);
@@ -1348,14 +1520,25 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         switch (tileRefresh.onResume(packagesChangedSinceRebuild())) {
             case REBUILD:
                 tilesReady = false;
-                reloadApps(true);
+                boolean runEntrance = !restoredFromState;
+                restoredFromState = false;
+                reloadApps(true, true, runEntrance);
+                if (restoredScrollPos != RecyclerView.NO_POSITION
+                        && grid.getLayoutManager() instanceof GridLayoutManager) {
+                    int pos = restoredScrollPos;
+                    int off = restoredScrollOffset;
+                    restoredScrollPos = RecyclerView.NO_POSITION;
+                    ((GridLayoutManager) grid.getLayoutManager()).scrollToPositionWithOffset(pos, off);
+                }
                 break;
             case REFOCUS:
                 // The same tiles: only the focus goes back, as after a rebuild, without replaying the entrance.
                 tilesReady = false;
+                restoredFromState = false;
                 reloadApps(true, false, false);
                 break;
             default:
+                restoredFromState = false;
                 break;
         }
         if (TvInputRouter.openLiveTvAfterBoot(this)) return;
@@ -1388,6 +1571,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (gameDay != null) gameDay.start();
         sky.update();
         wallpaperPlayer.start();
+        checkAppearanceBoundary();
+        scheduleAppearanceBoundary();
         handler.postDelayed(minuteTick, MINUTE_MS);
         if (festive && lamp != null) {
             lamp.start();
@@ -1469,7 +1654,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         }
         if (rebuild) reloadTiles();
-        if (animate && entrance && animations && !reducedMotion) {
+        if (animate && entrance && animations && !reducedMotion && Motion.animatorsEnabled()) {
             grid.scheduleLayoutAnimation();
             // A rebuild redraws the grid anyway; without one the entrance needs a draw to start.
             if (!rebuild) grid.invalidate();
@@ -1604,6 +1789,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         ambient.animate().cancel();
         heroArt.animate().cancel();
         handler.removeCallbacks(minuteTick);
+        handler.removeCallbacks(appearanceBoundaryCheck);
         handler.removeCallbacks(playPetalShowerTask);
         handler.removeCallbacks(openWhenOnline);
         startPending = null;   // leaving Home before the network came back: the boot's app stays closed
@@ -1626,6 +1812,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onStop();
         started = false;
         cancelHeroArtPending();
+        if (springX != null) springX.cancel();
+        if (springY != null) springY.cancel();
+        if (glass != null) glass.animate().cancel();
+        if (hero != null) hero.animate().cancel();
+        if (ambient != null) ambient.animate().cancel();
+        if (heroArt != null) heroArt.animate().cancel();
+        stopAmbientAnimation();
         if (timeReceiverRegistered) {
             try {
                 unregisterReceiver(timeReceiver);
@@ -1950,6 +2143,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         for (int i = 0; i < Math.min(dockedAtStart, adapter.movableCount()); i++) dockInSession.add(adapter.keyAt(i));
         adapter.setReordering(true);
         if (adapter.hasEmptySlots()) reloadTiles();   // every position must hold a tile that can move
+        if (animations && !reducedMotion && Motion.animatorsEnabled()) {
+            androidx.recyclerview.widget.DefaultItemAnimator moveAnim = new androidx.recyclerview.widget.DefaultItemAnimator();
+            moveAnim.setMoveDuration(140L);
+            moveAnim.setAddDuration(0L);
+            moveAnim.setRemoveDuration(0L);
+            moveAnim.setChangeDuration(0L);
+            moveAnim.setSupportsChangeAnimations(false);
+            grid.setItemAnimator(moveAnim);
+        }
         reordering = true;
         orderAtStart = adapter.movableKeys();
         glass.setAccent(REORDER_ACCENT);
@@ -2062,13 +2264,21 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void pickUp(int pos) {
         if (pos >= adapter.movableCount()) return;   // the "Default home" tile stays put
         movingKey = adapter.keyAt(pos);
+        adapter.setCarriedKey(movingKey, grid);
         dimOthers();
+        refitGlass();
     }
 
     /** Puts the carried tile down where it is; the mode stays on. */
     private void drop() {
+        String droppedKey = movingKey;
         movingKey = null;
+        adapter.setCarriedKey(null, grid);
         dimOthers();
+        if (droppedKey != null) {
+            int pos = adapter.positionOf(droppedKey);
+            if (pos >= 0) refocusAfterLayout(pos);
+        }
     }
 
     /** Applies tileAlpha to every attached tile (carried tile bright; the rest dim while reordering). */
@@ -2091,12 +2301,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Ends the mode and saves the order if it changed since the mode started. */
     private void endReorder() {
         if (!reordering) return;
+        final String restoreKey = movingKey != null ? movingKey : lastFocusedKey;
         dockEditing = false;
         dockEditSlot = -1;
         dockEditAppKey = null;
-        drop();
+        movingKey = null;
+        adapter.setCarriedKey(null, grid);
         reordering = false;
-        dimOthers();   // drop() ran while reordering was still on; restore full brightness now the mode is off
+        grid.setItemAnimator(null);
+        dimOthers();   // restore full brightness now the mode is off
         adapter.setReordering(false);
         if (festive) {
             glassAccent = 0;
@@ -2129,6 +2342,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         }
         if (fillDockLeavesSlots) reloadTiles();   // the empty dock slots left out while reordering come back
+        if (restoreKey != null) {
+            int restoredPos = adapter.positionOf(restoreKey);
+            if (restoredPos >= 0) {
+                lastFocused = restoredPos;
+                lastFocusedKey = restoreKey;
+                refocusAfterLayout(restoredPos);
+            }
+        }
     }
 
     /**
@@ -2203,7 +2424,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private void openScreensaver() {
         startActivity(new Intent(this, ClockActivity.class));
-        Motion.applyFadeTransition(this, animations && !reducedMotion);
+        Motion.applyFadeTransition(this, animations);
     }
 
     @Override
@@ -2276,13 +2497,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         r.set(0, 0, card.getWidth(), card.getHeight());
         root.offsetDescendantRectToMyCoords(card, r);
         float pad = 6f * density;        // matches GlassView's glow inset
-        float scale = adapter.focusScale();
+        boolean sysAnim = Motion.animatorsEnabled();
+        boolean animActive = animations && sysAnim;
+        boolean carried = adapter.isCarriedPosition(position);
+        float baseScale = adapter.focusScale();
+        float scale = carried && animActive && !reducedMotion ? baseScale * 1.035f : baseScale;
         int targetW = Math.round(card.getWidth() * scale + 2 * pad);
         int targetH = Math.round(card.getHeight() * scale + 2 * pad);
         float x = r.exactCenterX() - targetW / 2f;
-        // advanced_effects lifts a focused grid tile by 4dp and the glass follows it; dock tiles stay put (#2135).
-        boolean lifted = advancedEffects && !DockSlots.inDockRow(dockRow, singleRow, position, COLUMNS);
-        float y = r.exactCenterY() - targetH / 2f - (lifted ? 4f * density : 0f);
+        // advanced_effects lifts a focused grid tile by 3dp and carried reorder tiles lift 6dp; dock tiles stay put.
+        boolean lifted = animActive && !reducedMotion && advancedEffects
+                && !DockSlots.inDockRow(dockRow, singleRow, position, COLUMNS);
+        float liftPx = carried && animActive && !reducedMotion ? 6f * density : (lifted ? 3f * density : 0f);
+        float y = r.exactCenterY() - targetH / 2f - liftPx;
 
         View item = (View) card.getParent();
         boolean inDock = dockRow && (singleRow || position < COLUMNS);
@@ -2329,23 +2556,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             springY.cancel();
             glass.setTranslationX(x);
             glass.setTranslationY(finalY);
-            if (animations && !reducedMotion) glass.animate().alpha(1f).setDuration(180).start();
+            if (animActive && !reducedMotion) glass.animate().alpha(1f).setDuration(120).start();
             else glass.setAlpha(1f);
             glassShown = true;
-        } else if (!animations) {
+        } else if (!animActive) {
             springX.cancel();
             springY.cancel();
             glass.setTranslationX(x);
             glass.setTranslationY(finalY);
+            glass.setAlpha(1f);
         } else {
             springX.animateToFinalPosition(x - glassScrollShiftX);
             springY.animateToFinalPosition(finalY - glassScrollShift);
         }
         if (inDock) {
             if (dockScroll) {
-                if (!animations || reducedMotion) grid.scrollBy(0, dockDy);
+                if (!animActive || reducedMotion) grid.scrollBy(0, dockDy);
                 else {
-                    int duration = Math.min(420, Math.max(300, Math.round(Math.abs(dockDy) / density * 1.1f)));
+                    int duration = Math.min(360, Math.max(220, Math.round(Math.abs(dockDy) / density * 0.9f)));
                     grid.smoothScrollBy(0, dockDy, scrollInterpolator, duration);
                 }
             }
@@ -2360,7 +2588,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (grid.getScrollState() == RecyclerView.SCROLL_STATE_IDLE) {
                 int padPx = Math.round(pad);
                 revealRect.set(0, -padPx * 2, item.getWidth(), item.getHeight() + padPx);
-                grid.requestChildRectangleOnScreen(item, revealRect, reducedMotion);
+                grid.requestChildRectangleOnScreen(item, revealRect, reducedMotion || !animActive);
             }
         }
     }
@@ -2373,7 +2601,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         View card = vh == null ? null : vh.itemView.findViewById(R.id.card);
         if (card == null || card.getWidth() <= 0 || !card.isFocused()) return;
         float pad = 6f * density;
-        float scale = adapter.focusScale();
+        boolean animActive = animations && Motion.animatorsEnabled();
+        boolean carried = adapter.isCarriedPosition(pos);
+        float baseScale = adapter.focusScale();
+        float scale = carried && animActive && !reducedMotion ? baseScale * 1.035f : baseScale;
         int w = Math.round(card.getWidth() * scale + 2 * pad);
         int h = Math.round(card.getHeight() * scale + 2 * pad);
         // The tile's rect, not only its width: the grid's top padding lands after the tile has its width, so a
@@ -2381,9 +2612,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         Rect r = tileRect;
         r.set(0, 0, card.getWidth(), card.getHeight());
         root.offsetDescendantRectToMyCoords(card, r);
-        boolean lifted = advancedEffects && !DockSlots.inDockRow(dockRow, singleRow, pos, COLUMNS);
+        boolean lifted = animActive && !reducedMotion && advancedEffects
+                && !DockSlots.inDockRow(dockRow, singleRow, pos, COLUMNS);
+        float liftPx = carried && animActive && !reducedMotion ? 6f * density : (lifted ? 3f * density : 0f);
         float expectedX = r.exactCenterX() - w / 2f;
-        float expectedY = r.exactCenterY() - h / 2f - (lifted ? 4f * density : 0f);
+        float expectedY = r.exactCenterY() - h / 2f - liftPx;
         if (!glassShown || card.getWidth() != glassCardW || glass.getWidth() != w || glass.getHeight() != h
                 || !glassCardRect.equals(r)
                 || (!springX.isRunning() && Math.abs(glass.getTranslationX() - expectedX) > 1f)
@@ -2401,7 +2634,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         boolean changed = !label.contentEquals(heroName.getText());
         if (cinematic && heroArtAlpha > 0f) showHeroArt(position);
 
-        if (!animations || reducedMotion) {
+        if (!animations || reducedMotion || !Motion.animatorsEnabled()) {
             // Snap the shelf instead of sliding and fading it: each of those frames repaints the
             // full-screen panel, and this switch exists for the GPUs that cannot afford it.
             hero.animate().cancel();
@@ -2425,7 +2658,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             fillHero(position, label);
             hero.setY(y + 12 * density);
             hero.setTranslationX(0f);
-            hero.animate().y(y).alpha(1f).setDuration(300).setInterpolator(scrollInterpolator).start();
+            hero.animate().y(y).alpha(1f).setDuration(160).setInterpolator(scrollInterpolator).start();
             if (ambientGlow) {
                 if (singlePassBackdrop) {
                     if (advancedEffects && ambientColor != -1 && backdropAmbientVisible) {
@@ -2437,7 +2670,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     transitionAmbient(color);
                 } else {
                     setAmbient(color);
-                    ambient.animate().alpha(1f).setDuration(240).start();
+                    ambient.animate().alpha(1f).setDuration(150).start();
                 }
             }
             heroShown = true;
@@ -2447,7 +2680,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             hero.setY(y);
             hero.setAlpha(0.65f);
             hero.setTranslationX(10 * density);
-            hero.animate().alpha(1f).translationX(0f).setDuration(130).setInterpolator(scrollInterpolator).start();
+            hero.animate().alpha(1f).translationX(0f).setDuration(100).setInterpolator(scrollInterpolator).start();
             if (ambientGlow && advancedEffects) {
                 transitionAmbient(color);
             } else if (ambientGlow && (color != ambientColor || (singlePassBackdrop && !backdropAmbientVisible))) {
@@ -2456,9 +2689,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     setAmbient(color);
                     if (!singlePassBackdrop) ambient.setAlpha(1f);
                 } else {
-                    ambient.animate().alpha(0.45f).setDuration(100).withEndAction(() -> {
+                    ambient.animate().alpha(0.45f).setDuration(75).withEndAction(() -> {
                         setAmbient(color);
-                        ambient.animate().alpha(1f).setDuration(200).start();
+                        ambient.animate().alpha(1f).setDuration(130).start();
                     }).start();
                 }
             }
@@ -2466,12 +2699,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             hero.setY(y);
             // onPause cancels the fade-ins, and a second Home during one lands on the same tile, which starts none:
             // finish them, or the shelf and the glow stay dim until focus moves to another app.
-            if (hero.getAlpha() < 1f) hero.animate().alpha(1f).setDuration(160).start();
+            if (hero.getAlpha() < 1f) hero.animate().alpha(1f).setDuration(110).start();
             if (ambientGlow) {
                 if (singlePassBackdrop) {
                     if (!backdropAmbientVisible || color != ambientColor) setAmbient(color);
                 } else if (color == ambientColor && ambient.getAlpha() < 1f) {
-                    ambient.animate().alpha(1f).setDuration(220).start();
+                    ambient.animate().alpha(1f).setDuration(140).start();
                 }
             }
         }
@@ -2546,13 +2779,32 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void cancelHeroArtPending() {
+        heroArtGen++;
         if (heroArtPending != null) {
             handler.removeCallbacks(heroArtPending);
             heroArtPending = null;
         }
+        clearHeroArtTransition();
     }
 
-    /** Swaps the backdrop to this app's artwork asynchronously so UI frames stay locked at 60fps. */
+    /** Releases any outgoing TransitionDrawable immediately when a shelf crossfade finishes or is interrupted. */
+    private void clearHeroArtTransition() {
+        if (heroArtTransitionCleanup != null) {
+            handler.removeCallbacks(heroArtTransitionCleanup);
+            heroArtTransitionCleanup = null;
+        }
+        if (heroArt != null && heroArt.getDrawable() instanceof TransitionDrawable) {
+            TransitionDrawable td = (TransitionDrawable) heroArt.getDrawable();
+            if (td.getNumberOfLayers() >= 2) {
+                heroArt.setImageDrawable(td.getDrawable(1));
+            }
+        }
+    }
+
+    /**
+     * Swaps the Top Shelf artwork after a brief focus dwell (~95 ms during rapid navigation) so sweeping
+     * across tiles cancels obsolete decodes, then crossfades cleanly (160 ms) while bounding outgoing lifetime.
+     */
     private void showHeroArt(int position) {
         String key = adapter.keyAt(position);
         if (key == null) return;
@@ -2565,39 +2817,28 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     renderSinglePassBackdrop();
                 }
             } else {
-                fadeHeroArt(160);
+                fadeHeroArt(HERO_ART_CROSSFADE_MS);
             }
             return;
         }
         heroArtKey = key;
-        Bitmap cached = heroArtCache.get(key);
-        if (cached != null && !cached.isRecycled()) {
-            if (singlePassBackdrop) {
-                currentHeroArt = cached;
-                backdropArtVisible = true;
-                renderSinglePassBackdrop();
-            } else {
-                heroArt.setImageBitmap(cached);
-                fadeHeroArt(150);
-            }
-            return;
-        }
-        final Drawable artwork = adapter.artworkAt(position);
-        if (artwork == null) {
-            if (singlePassBackdrop) {
-                currentHeroArt = null;
-                backdropArtVisible = false;
-                renderSinglePassBackdrop();
-            } else {
-                heroArt.setImageBitmap(null);
-                heroArt.setAlpha(0f);
-            }
-            return;
-        }
         final int gen = ++heroArtGen;
+        final boolean animActive = animations && Motion.animatorsEnabled();
+        final long dwellMs = (heroShown && animActive && !reducedMotion) ? HERO_ART_DWELL_MS : 0L;
+        final Bitmap cached = heroArtCache.get(key);
+        final Drawable artwork = (cached != null && !cached.isRecycled()) ? null : adapter.artworkAt(position);
+
         Runnable task = () -> {
             heroArtPending = null;
-            if (isFinishing() || isDestroyed() || !key.equals(heroArtKey)) return;
+            if (gen != heroArtGen || isFinishing() || isDestroyed() || !key.equals(heroArtKey)) return;
+            if (cached != null && !cached.isRecycled()) {
+                applyHeroArtBitmap(cached, animActive);
+                return;
+            }
+            if (artwork == null) {
+                applyHeroArtBitmap(null, animActive);
+                return;
+            }
             LauncherExecutors.io().execute(() -> {
                 Bitmap art = HeroArt.from(artwork);
                 handler.post(() -> {
@@ -2608,27 +2849,57 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                         }
                         heroArtCache.put(key, art);
                     }
-                    if (!key.equals(heroArtKey) || isFinishing() || isDestroyed()) return;
-                    Bitmap safeNext = art != null && !art.isRecycled() ? art : null;
-                    if (singlePassBackdrop) {
-                        currentHeroArt = safeNext;
-                        backdropArtVisible = safeNext != null;
-                        renderSinglePassBackdrop();
-                    } else {
-                        heroArt.setImageBitmap(safeNext);
-                        fadeHeroArt(150);
-                    }
+                    if (gen != heroArtGen || !key.equals(heroArtKey) || isFinishing() || isDestroyed()) return;
+                    applyHeroArtBitmap(art != null && !art.isRecycled() ? art : null, animations && Motion.animatorsEnabled());
                 });
             });
         };
         heroArtPending = task;
-        long debounceMs = (SystemClock.uptimeMillis() - lastFocusMoveMs) < 160L ? 60L : 0L;
-        if (debounceMs > 0L) handler.postDelayed(task, debounceMs);
-        else task.run();
+        if (dwellMs > 0L) {
+            handler.postDelayed(task, dwellMs);
+        } else {
+            task.run();
+        }
+    }
+
+    private void applyHeroArtBitmap(Bitmap next, boolean animActive) {
+        if (singlePassBackdrop) {
+            currentHeroArt = next;
+            backdropArtVisible = next != null;
+            renderSinglePassBackdrop();
+            return;
+        }
+        clearHeroArtTransition();
+        if (next == null) {
+            heroArt.setImageDrawable(null);
+            heroArt.setAlpha(0f);
+            return;
+        }
+        BitmapDrawable nextDrawable = new BitmapDrawable(getResources(), next);
+        Drawable prevDrawable = heroArt.getDrawable();
+        if (animActive && prevDrawable != null && heroArt.getAlpha() > 0.01f) {
+            int fadeMs = reducedMotion ? Motion.REDUCED_MS : HERO_ART_CROSSFADE_MS;
+            TransitionDrawable td = new TransitionDrawable(new Drawable[]{prevDrawable, nextDrawable});
+            td.setCrossFadeEnabled(true);
+            heroArt.setImageDrawable(td);
+            heroArt.setAlpha(heroArtAlpha);
+            td.startTransition(fadeMs);
+            Runnable cleanup = () -> {
+                heroArtTransitionCleanup = null;
+                if (heroArt != null && heroArt.getDrawable() == td) {
+                    heroArt.setImageDrawable(nextDrawable);
+                }
+            };
+            heroArtTransitionCleanup = cleanup;
+            handler.postDelayed(cleanup, fadeMs + 16L);
+        } else {
+            heroArt.setImageDrawable(nextDrawable);
+            fadeHeroArt(HERO_ART_CROSSFADE_MS);
+        }
     }
 
     private void fadeHeroArt(int ms) {
-        if (!animations) heroArt.setAlpha(heroArtAlpha);
+        if (!animations || !Motion.animatorsEnabled()) heroArt.setAlpha(heroArtAlpha);
         else heroArt.animate().alpha(heroArtAlpha).setDuration(reducedMotion ? Math.min(ms, Motion.REDUCED_MS) : ms).start();
     }
 
@@ -2643,7 +2914,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         String text = getString(R.string.last_opened, rel);
         SpannableString line = new SpannableString(text);
         int at = text.indexOf(rel);
-        if (at >= 0) line.setSpan(HERO_META_SPAN, at, at + rel.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (at >= 0) {
+            line.setSpan(lightHomeCanvas() ? HERO_META_SPAN_LIGHT : HERO_META_SPAN,
+                    at, at + rel.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         heroMeta.setText(line);
         if (heroMeta.getVisibility() != View.VISIBLE) heroMeta.setVisibility(View.VISIBLE);
     }
@@ -2658,6 +2932,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             heroDotsDrawable = new HeroDotsDrawable(density);
             heroDots.setBackground(heroDotsDrawable);
         }
+        heroDotsDrawable.setLight(lightHomeCanvas());
         heroDotsDrawable.update(count, position, rtlAppGrid);
     }
 
@@ -2830,9 +3105,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         private int count;
         private int active = -1;
         private boolean rtl;
+        private boolean light;
 
         HeroDotsDrawable(float density) {
             this.density = density;
+        }
+
+        void setLight(boolean light) {
+            if (this.light == light) return;
+            this.light = light;
+            invalidateSelf();
         }
 
         void update(int count, int active, boolean rtl) {
@@ -2854,11 +3136,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             float totalW = (count - 1) * (dotW + gap) + activeW;
             Rect b = getBounds();
             float x = rtl ? (b.right - totalW) : b.left;
+            int onColor = light ? 0xFF11151F : 0xFFFFFFFF;
+            int offColor = light ? 0x4511151F : 0x4DFFFFFF;
             for (int i = 0; i < count; i++) {
                 int idx = rtl ? (count - 1 - i) : i;
                 boolean on = idx == active;
                 float w = on ? activeW : dotW;
-                paint.setColor(on ? 0xFFFFFFFF : 0x4DFFFFFF);
+                paint.setColor(on ? onColor : offColor);
                 rect.set(x, 0f, x + w, h);
                 canvas.drawRoundRect(rect, r, r, paint);
                 x += w + gap;
@@ -3024,7 +3308,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             heroArt.setAlpha(0f);
         }
         if (!ambientGlow) return;
-        if (!animations || reducedMotion) {
+        if (!animations || reducedMotion || !Motion.animatorsEnabled()) {
             stopAmbientAnimation();
             if (!singlePassBackdrop) ambient.animate().cancel();
             setAmbient(color);
@@ -3502,6 +3786,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 continue;
             }
             TextView button = (TextView) getLayoutInflater().inflate(R.layout.top_app_button, bar, false);
+            AdaptiveGlassDrawable appPillGlass = new AdaptiveGlassDrawable(0xFFFFFFFF, density, 19f * density, false, true);
+            appPillGlass.setPalette(activePalette);
+            glassPills.add(appPillGlass);
+            button.setBackground(appPillGlass);
             // pillKeys finds the bar's ends by id: without one of its own, every app button would be an end.
             button.setId(View.generateViewId());
             logo.setBounds(0, 0, size, size);
@@ -4114,8 +4402,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     void open(Intent i) {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
-            ActivityOptions opts = (animations && !reducedMotion)
+            boolean sysAnim = Motion.animatorsEnabled();
+            ActivityOptions opts = (animations && !reducedMotion && sysAnim)
                     ? ActivityOptions.makeCustomAnimation(this, R.anim.app_open_enter, R.anim.app_open_exit)
+                    : (animations && sysAnim)
+                    ? ActivityOptions.makeCustomAnimation(this, R.anim.screen_fade_in, R.anim.screen_fade_out)
                     : ActivityOptions.makeCustomAnimation(this, 0, 0);
             startActivity(i, opts.toBundle());
         } catch (ActivityNotFoundException | SecurityException e) {
@@ -4135,8 +4426,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     || NotificationPanelActivity.class.getName().equals(intent.getComponent().getClassName()));
             if (isOverlay) {
                 Motion.applyNoneTransition(this);
+            } else if (animations && !reducedMotion) {
+                Motion.applyEnterTransition(this, true);
             } else {
-                Motion.applyEnterTransition(this, animations && !reducedMotion);
+                Motion.applyFadeTransition(this, animations);
             }
         } catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();

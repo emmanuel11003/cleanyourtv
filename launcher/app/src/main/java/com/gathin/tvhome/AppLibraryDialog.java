@@ -80,6 +80,7 @@ final class AppLibraryDialog {
     private final View scrimBackdrop;
     private final LinearLayout panel;
     private boolean dismissingNow;
+    private final int[] animToken = {0};
     private final boolean reducedMotion;
     private final boolean selectionMode;
     /** library_ok_opens without app_library_selection: OK opens every app, Add to Home is in the hold menu. */
@@ -101,6 +102,7 @@ final class AppLibraryDialog {
     private RecyclerView catalog;
     private FrameLayout shelf;
     private GlassView highlight;
+    private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
     private SpringAnimation spring;
     private float scrollOffset;
     private boolean highlightShown;
@@ -123,7 +125,7 @@ final class AppLibraryDialog {
         highlight.setLayoutParams(lp);
         highlight.setTranslationY(rect.top - dp(6));
         float x = rect.left - dp(6) + scrollOffset;
-        if (!highlightShown || !animate || !animations) {
+        if (!highlightShown || !animate || !animations || !Motion.animatorsEnabled()) {
             spring.cancel();
             highlight.setTranslationX(x - scrollOffset);
         } else spring.animateToFinalPosition(x);
@@ -178,12 +180,13 @@ final class AppLibraryDialog {
         this.changed = changed;
         this.dismissed = dismissed;
         this.excludedApps = excludedApps;
+        palette = TvOsTheme.resolve(activity, Config.load(activity));
         density = activity.getResources().getDisplayMetrics().density;
         scrim = new FrameLayout(activity);
         scrim.setClipChildren(false);
         scrim.setOnClickListener(v -> close());
         scrimBackdrop = new View(activity);
-        scrimBackdrop.setBackgroundColor(0x8C000000);
+        scrimBackdrop.setBackgroundColor(palette.scrimColor);
         scrimBackdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         scrim.addView(scrimBackdrop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -191,7 +194,7 @@ final class AppLibraryDialog {
         panel.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(12), dp(8), dp(12), dp(12));
-        panel.setBackgroundResource(R.drawable.glass_panel);
+        panel.setBackground(AppleTvUi.dialogDrawable(activity, palette));
         panel.setClickable(true);
         View decor = activity.getWindow().getDecorView();
         catalogWidth = Math.min(dp(800), Math.max(dp(200), decor.getWidth() - dp(64)));
@@ -224,12 +227,12 @@ final class AppLibraryDialog {
         dismissActions();
         if (popup.isShowing()) {
             if (dismissingNow) return;
-            if (!animations) {
+            if (!animations || !Motion.animatorsEnabled()) {
                 dismissNow();
                 return;
             }
             dismissingNow = true;
-            Motion.animateModalClose(scrimBackdrop, panel, true, reducedMotion, () -> {
+            Motion.animateModalClose(scrimBackdrop, panel, true, reducedMotion, animToken, () -> {
                 if (popup.isShowing()) {
                     try {
                         popup.dismiss();
@@ -247,6 +250,9 @@ final class AppLibraryDialog {
     }
 
     void closeImmediate() {
+        animToken[0]++;
+        scrimBackdrop.animate().cancel();
+        panel.animate().cancel();
         dismissActions();
         if (popup.isShowing()) {
             dismissNow();
@@ -271,7 +277,7 @@ final class AppLibraryDialog {
 
     private void reveal() {
         popup.showAtLocation(activity.getWindow().getDecorView(), Gravity.CENTER, 0, 0);
-        Motion.animateModalOpen(scrimBackdrop, panel, animations, reducedMotion);
+        Motion.animateModalOpen(scrimBackdrop, panel, animations, reducedMotion, animToken);
     }
 
     /** Called by the activity's existing package receiver; an uninstall cannot leave a stale action. */
@@ -468,6 +474,7 @@ final class AppLibraryDialog {
         list.setAdapter(new Catalog());
         shelf.addView(list, new FrameLayout.LayoutParams(-1, -1));
         highlight = new GlassView(activity, null);
+        highlight.setPalette(palette);
         highlight.setRadius(dp(18));
         highlight.setAlpha(0f);
         highlight.setFocusable(false);
@@ -579,7 +586,7 @@ final class AppLibraryDialog {
         if (tvPackages.contains(app.activityInfo.packageName)) intent.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         try {
-            if (animations && !reducedMotion) {
+            if (animations && !reducedMotion && Motion.animatorsEnabled()) {
                 activity.startActivity(intent, android.app.ActivityOptions.makeCustomAnimation(
                         activity, R.anim.app_open_enter, R.anim.app_open_exit).toBundle());
             } else {
@@ -615,7 +622,7 @@ final class AppLibraryDialog {
         if (info != null) addAction(rows, R.string.library_app_info, () -> {
             closeImmediate();
             try {
-                if (animations && !reducedMotion) {
+                if (animations && !reducedMotion && Motion.animatorsEnabled()) {
                     activity.startActivity(info, android.app.ActivityOptions.makeCustomAnimation(
                             activity, R.anim.app_open_enter, R.anim.app_open_exit).toBundle());
                 } else {
@@ -642,12 +649,19 @@ final class AppLibraryDialog {
                 panelLocation[0] + panel.getWidth(), panelLocation[1] + panel.getHeight());
         int x = Math.max(screen.left + dp(12), Math.min(location[0] + anchor.getWidth() - dp(12), screen.right - menuWidth - dp(12)));
         int y = Math.max(screen.top + dp(12), Math.min(location[1] + dp(8), screen.bottom - menuPanel.getMeasuredHeight() - dp(12)));
-        menuPanel.setAlpha(0f);
-        menuPanel.setPivotY(0f);
-        menuPanel.setScaleY(0.92f);
-        menuPanel.setTranslationY(-dp(8));
-        menu.showAtLocation(activity.getWindow().getDecorView(), Gravity.TOP | Gravity.START, x, y);
-        HomeMenus.springIn(menuPanel, reducedMotion);
+        if (animations && Motion.animatorsEnabled()) {
+            menuPanel.setAlpha(0f);
+            menuPanel.setPivotY(0f);
+            menuPanel.setScaleY(reducedMotion ? 1f : 0.95f);
+            menuPanel.setTranslationY(reducedMotion ? 0f : -dp(6));
+            menu.showAtLocation(activity.getWindow().getDecorView(), Gravity.TOP | Gravity.START, x, y);
+            HomeMenus.springIn(menuPanel, reducedMotion);
+        } else {
+            menuPanel.setAlpha(1f);
+            menuPanel.setScaleY(1f);
+            menuPanel.setTranslationY(0f);
+            menu.showAtLocation(activity.getWindow().getDecorView(), Gravity.TOP | Gravity.START, x, y);
+        }
         rows.getChildAt(0).requestFocus();
     }
 
@@ -731,7 +745,10 @@ final class AppLibraryDialog {
             boolean recent = !selectionMode && LibraryApps.recent(installTimes.getOrDefault(pkg, 0L), catalogTime);
             status.setText(home ? R.string.library_on_home : recent ? R.string.library_recent : R.string.library_add_home);
             status.setVisibility(home || !okOpens ? View.VISIBLE : View.INVISIBLE);
-            holder.itemView.setBackground(surface(home ? 0x1475BBA4 : 0x0CFFFFFF, 18));
+            holder.itemView.setBackground(surface(home ? (palette.light ? 0x221E9E46 : 0x1475BBA4) : palette.tileTop, 18));
+            TextView titleView = holder.itemView.findViewById(R.id.title);
+            if (titleView != null) titleView.setTextColor(palette.textPrimary);
+            status.setTextColor(palette.textSecondary);
             View check = holder.itemView.findViewById(R.id.dot);
             int dotSize = dp(home ? 18 : 8);
             ViewGroup.LayoutParams dotLp = check.getLayoutParams();

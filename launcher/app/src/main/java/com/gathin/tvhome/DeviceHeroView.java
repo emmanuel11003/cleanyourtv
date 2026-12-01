@@ -27,6 +27,7 @@ public final class DeviceHeroView extends View {
     private final RectF topRect = new RectF();
     private float cornerRadius;
     private float textX, textY;
+    private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
 
     public DeviceHeroView(Context context) {
         this(context, null);
@@ -44,9 +45,21 @@ public final class DeviceHeroView extends View {
         setLayerType(LAYER_TYPE_HARDWARE, null);
     }
 
+    void setPalette(TvOsTheme.Palette p) {
+        TvOsTheme.Palette next = p != null ? p : TvOsTheme.DARK_GLASS;
+        if (this.palette.id == next.id) return;
+        this.palette = next;
+        rebuildShaders(getWidth(), getHeight());
+        invalidate();
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        rebuildShaders(w, h);
+    }
+
+    private void rebuildShaders(int w, int h) {
         if (w <= 0 || h <= 0) return;
         float side = Math.min(w * 0.68f, h * 0.68f);
         float left = (w - side) * 0.5f;
@@ -62,21 +75,25 @@ public final class DeviceHeroView extends View {
                 left + side + shadowSpread, top + side + depth + shadowSpread * 1.15f);
 
         float shadowRadius = Math.min(shadowRect.width(), shadowRect.height()) * 0.48f;
+        boolean light = palette.light;
         shadowPaint.setShader(new RadialGradient(
                 shadowRect.centerX(), shadowRect.centerY(), Math.max(1f, shadowRadius),
-                new int[]{0xB0040507, 0x5506070A, 0x0007080B},
+                light ? new int[]{0x420D1420, 0x1A0D1420, 0x000D1420}
+                      : new int[]{0xB0040507, 0x5506070A, 0x0007080B},
                 new float[]{0.32f, 0.68f, 0.96f},
                 Shader.TileMode.CLAMP));
 
         skirtPaint.setShader(new LinearGradient(
                 skirtRect.left, skirtRect.top, skirtRect.right, skirtRect.bottom,
-                new int[]{0xFF0A0B0E, 0xFF16181E, 0xFF090A0D},
+                light ? new int[]{0xFFB7C0CF, 0xFFCBD3E0, 0xFFAEB8C8}
+                      : new int[]{0xFF0A0B0E, 0xFF16181E, 0xFF090A0D},
                 new float[]{0f, 0.5f, 1f},
                 Shader.TileMode.CLAMP));
 
         topPaint.setShader(new LinearGradient(
                 topRect.left, topRect.top, topRect.right, topRect.bottom,
-                new int[]{0xFF33363F, 0xFF23262D, 0xFF191B21},
+                light ? new int[]{0xFFFFFFFF, 0xFFEAEFF7, 0xFFD9E0EC}
+                      : new int[]{0xFF33363F, 0xFF23262D, 0xFF191B21},
                 new float[]{0f, 0.55f, 1f},
                 Shader.TileMode.CLAMP));
 
@@ -84,10 +101,12 @@ public final class DeviceHeroView extends View {
         rimPaint.setStrokeWidth(Math.max(1f, 1.25f * d));
         rimPaint.setShader(new LinearGradient(
                 topRect.left, topRect.top, topRect.right, topRect.bottom,
-                new int[]{0x66FFFFFF, 0x22FFFFFF, 0x10000000},
+                light ? new int[]{0xFFFFFFFF, 0x88FFFFFF, 0x220D1420}
+                      : new int[]{0x66FFFFFF, 0x22FFFFFF, 0x10000000},
                 new float[]{0f, 0.5f, 1f},
                 Shader.TileMode.CLAMP));
 
+        textPaint.setColor(light ? 0xFF4D5668 : 0xFF9095A1);
         textPaint.setTextSize(side * 0.105f);
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         textX = topRect.centerX();

@@ -126,6 +126,13 @@ public final class AppLaunchController {
         }
     }
 
+    /** Clears the launch lock only if it still tracks {@code expectedEntry} (rapid double-OK fallback). */
+    public void resetIfSameEntry(AppAdapter.Entry expectedEntry) {
+        if (launching && activeEntry == expectedEntry) {
+            reset();
+        }
+    }
+
     /**
      * Clears the launch lock and restores tile animation to normal scale immediately.
      * Used when an operation completes (such as TV input actions or internal actions)

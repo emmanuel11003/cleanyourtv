@@ -61,26 +61,21 @@ final class ClockScene {
         public void run() {
             if (!started) return;
             placeClock();
-            float targetY = content.getY();
-            float density = content.getResources().getDisplayMetrics().density;
             cancelEnterSprings();
-            content.setScaleX(0.95f);
-            content.setScaleY(0.95f);
-            content.setY(targetY + 18f * density);
+            if (!Motion.animatorsEnabled()) {
+                content.animate().cancel();
+                content.setScaleX(1f);
+                content.setScaleY(1f);
+                content.setAlpha(1f);
+                return;
+            }
+            content.setScaleX(1f);
+            content.setScaleY(1f);
             content.animate()
                     .alpha(1f)
-                    .setDuration(240)
+                    .setDuration(Motion.REDUCED_MS)
                     .setInterpolator(new DecelerateInterpolator())
                     .start();
-            enterSx = new SpringAnimation(content, DynamicAnimation.SCALE_X, 1f)
-                    .setSpring(new SpringForce(1f).setStiffness(420f).setDampingRatio(0.84f));
-            enterSy = new SpringAnimation(content, DynamicAnimation.SCALE_Y, 1f)
-                    .setSpring(new SpringForce(1f).setStiffness(420f).setDampingRatio(0.84f));
-            enterTy = new SpringAnimation(content, DynamicAnimation.Y, targetY)
-                    .setSpring(new SpringForce(targetY).setStiffness(420f).setDampingRatio(0.84f));
-            enterSx.start();
-            enterSy.start();
-            enterTy.start();
         }
     };
 
@@ -189,81 +184,46 @@ final class ClockScene {
         }
 
         final Context appCtx = ctx.getApplicationContext();
-        final int generation = ++wallpaperGeneration;
-        LauncherExecutors.io().execute(() -> {
-            final Config cfg;
-            try {
-                cfg = Config.load(appCtx);
-            } catch (RuntimeException e) {
-                return;
+        final Config cfg;
+        try {
+            cfg = Config.load(appCtx);
+        } catch (RuntimeException e) {
+            return;
+        }
+        boolean wantWallpaper = "wallpaper".equals(bgChoice) || (bgChoice == null && cfg.clockWallpaper);
+        if (!wantWallpaper) {
+            if (!cfg.clockGlow) {
+                wallpaperShown = true;   // plain black behind the clock (OLED); stops the glow cycle
+                ambient.setBackground(null);
             }
-            boolean wantWallpaper = "wallpaper".equals(bgChoice) || (bgChoice == null && cfg.clockWallpaper);
-            if (!wantWallpaper) {
-                handler.post(() -> {
-                    if (generation != wallpaperGeneration) return;
-                    // clock_glow false: plain black behind the clock (OLED); the clock itself still moves every minute.
-                    if (!cfg.clockGlow) {
-                        wallpaperShown = true;   // also stops the glow's colour cycle
-                        ambient.setBackground(null);
-                    }
-                });
-                return;
-            }
-            String customScreensaver = choices.getString(Config.SCREENSAVER_WALLPAPER_KEY, null);
-            if (customScreensaver != null && !customScreensaver.isEmpty()) {
-                File ssFile = new File(customScreensaver);
-                if (ssFile.isFile() && ssFile.length() > 0) {
-                    handler.post(() -> {
-                        if (generation != wallpaperGeneration) return;
-                        rotation = java.util.Collections.emptyList();
-                        wallpaperFile = ssFile;
-                        rotationMs = 0L;
-                        wallpaperShade = (cfg.clockWallpaperDim * 255 / 100) << 24;
-                        wallpaperRes = appCtx.getResources();
-                        ambient.setBackground(null);
-                        if (started && !wallpaperShown) loadWallpaper();
-                    });
-                    return;
-                }
-            }
-            List<File> availableWallpapers = cfg.wallpapers;
-            if (availableWallpapers.isEmpty()) {
-                availableWallpapers = new ArrayList<>();
-                for (File root : new File[]{Config.dir(appCtx), appCtx.getFilesDir()}) {
-                    if (root == null) continue;
-                    File custom = new File(root, "custom_wallpaper.jpg");
-                    if (custom.isFile() && custom.length() > 0) availableWallpapers.add(custom);
-                    File single = new File(root, Config.WALLPAPER_NAME);
-                    if (single.isFile() && single.length() > 0 && !availableWallpapers.contains(single)) {
-                        availableWallpapers.add(single);
-                    }
-                    for (File img : WallpaperRotation.images(new File(root, "wallpapers"))) {
-                        if (!availableWallpapers.contains(img)) availableWallpapers.add(img);
-                    }
-                }
-            }
-            final List<File> resolvedWallpapers = availableWallpapers;
-            final String shown = appCtx.getSharedPreferences("wallpaper_rotation", Context.MODE_PRIVATE)
-                    .getString("image", "");
-            handler.post(() -> {
-                if (generation != wallpaperGeneration) return;
-                if (resolvedWallpapers.isEmpty()) {
-                    wallpaperFile = null;
-                } else {
-                    rotation = new ArrayList<>(resolvedWallpapers);
-                    File current = WallpaperRotation.find(rotation, shown);
-                    wallpaperFile = current != null ? current : rotation.get(0);
-                    rotationMs = cfg.wallpaperRotationMinutes * 60_000L;
-                    order = cfg.wallpaperOrder;
-                    moods = cfg.wallpaperMoods;
-                    latitude = moods.isEmpty() ? "" : appCtx.getString(R.string.latitude);
-                    longitude = moods.isEmpty() ? "" : appCtx.getString(R.string.longitude);
-                }
-                wallpaperShade = (cfg.clockWallpaperDim * 255 / 100) << 24;
-                wallpaperRes = appCtx.getResources();
-                if (started && !wallpaperShown && wallpaperFile != null) loadWallpaper();
-            });
-        });
+            return;
+        }
+        wallpaperShade = cfg.clockWallpaperDim > 0 ? (cfg.clockWallpaperDim * 255 / 100) << 24 : 0;
+        wallpaperRes = appCtx.getResources();
+        File resolved = WallpaperCache.resolveScreensaverFile(appCtx, cfg);
+        wallpaperFile = resolved;
+        if (resolved != null && !cfg.wallpapers.isEmpty()) {
+            rotation = new ArrayList<>(cfg.wallpapers);
+            rotationMs = cfg.wallpaperRotationMinutes * 60_000L;
+            order = cfg.wallpaperOrder;
+            moods = cfg.wallpaperMoods;
+            latitude = moods.isEmpty() ? "" : appCtx.getString(R.string.latitude);
+            longitude = moods.isEmpty() ? "" : appCtx.getString(R.string.longitude);
+        } else {
+            rotation = java.util.Collections.emptyList();
+            rotationMs = 0L;
+        }
+        // Attach the cached (or synchronously decoded) dimmed GPU wallpaper right now before Frame 1 draws:
+        // zero black flash, zero glow flash, zero async pop-in delay.
+        DisplayMetrics dm = wallpaperRes.getDisplayMetrics();
+        Bitmap bmp = WallpaperCache.getOrDecode(WallpaperCache.SLOT_SCREENSAVER, appCtx, resolved,
+                R.drawable.default_wallpaper, dm.widthPixels, dm.heightPixels,
+                wallpaperShade, Bitmap.Config.RGB_565);
+        if (bmp != null) {
+            wallpaperShown = true;
+            ambient.setBackground(null);
+            ambient.setImageDrawable(new BitmapDrawable(wallpaperRes, bmp));
+        }
     }
 
     private void loadWallpaper() {

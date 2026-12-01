@@ -35,8 +35,8 @@ public class ClockActivity extends Activity {
         super.onCreate(savedInstanceState);
         justShown = true;
         Config cfg = Config.load(this);
-        animateTransitions = cfg.animations && !cfg.reducedMotion;
-        Motion.applyEnterTransition(this, animateTransitions);
+        animateTransitions = cfg.animations;
+        Motion.applyFadeTransition(this, animateTransitions);
         setContentView(R.layout.dream_clock);
         getWindow().setFormat(android.graphics.PixelFormat.RGBA_8888);
         getWindow().setBackgroundDrawable(null);
@@ -45,12 +45,6 @@ public class ClockActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE);
         scene = new ClockScene(getWindow().getDecorView());
         scene.useHomeWallpaper(this);
-        View content = findViewById(R.id.dreamContent);
-        if (content != null && cfg.animations) {
-            content.setAlpha(0f);
-            content.animate().alpha(1f).setDuration(cfg.reducedMotion ? Motion.REDUCED_MS : 280L)
-                    .setInterpolator(Motion.EASE_OUT).start();
-        }
     }
 
     @Override
@@ -89,6 +83,6 @@ public class ClockActivity extends Activity {
     @Override
     public void finish() {
         super.finish();
-        Motion.applyExitTransition(this, animateTransitions);
+        Motion.applyFadeTransition(this, animateTransitions);
     }
 }

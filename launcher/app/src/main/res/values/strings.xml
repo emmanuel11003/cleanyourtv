@@ -356,4 +356,18 @@
     <string name="qs_edit_controls" translatable="false">Edit Controls</string>
     <string name="qs_done" translatable="false">Done</string>
     <string name="qs_all_hidden_hint" translatable="false">All optional controls are hidden. Choose Edit Controls to restore tiles.</string>
+
+    <string name="set_appearance_mode" translatable="false">Appearance</string>
+    <string name="set_appearance_desc" translatable="false">Choose Light, Dark, or Automatic day-to-night appearance across Home, Settings, and overlays.</string>
+    <string name="opt_appearance_light" translatable="false">Light</string>
+    <string name="opt_appearance_dark" translatable="false">Dark</string>
+    <string name="opt_appearance_auto" translatable="false">Automatic</string>
+    <string name="set_appearance_auto_fmt" translatable="false">Automatic (%1$s)</string>
+
+    <string name="set_home_size" translatable="false">Home Screen Size</string>
+    <string name="set_home_size_desc" translatable="false">Default fits 6 apps per row; Large uses bigger 5-column tiles; Custom keeps 4–7 columns.</string>
+    <string name="opt_size_default" translatable="false">Default (6)</string>
+    <string name="opt_size_large" translatable="false">Large (5)</string>
+    <string name="opt_size_custom_fmt" translatable="false">Custom (%1$d)</string>
+    <string name="opt_size_custom_choose" translatable="false">Custom (4–7 columns)</string>
 </resources>

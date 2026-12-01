@@ -3,15 +3,15 @@
     android:interpolator="@android:interpolator/decelerate_cubic"
     android:shareInterpolator="true">
     <alpha
-        android:duration="180"
+        android:duration="120"
         android:fromAlpha="1.0"
         android:toAlpha="0.0" />
     <scale
-        android:duration="180"
+        android:duration="120"
         android:fromXScale="1.0"
         android:fromYScale="1.0"
         android:pivotX="50%"
         android:pivotY="50%"
-        android:toXScale="0.97"
-        android:toYScale="0.97" />
+        android:toXScale="0.985"
+        android:toYScale="0.985" />
 </set>

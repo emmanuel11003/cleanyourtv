@@ -22,15 +22,17 @@ public class GlassView extends View {
 
     private final Paint glowPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
     private final Paint slabPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+    private final Paint contrastPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
     private final Paint rimPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
     private final RectF fullRect = new RectF();
     private final float density;
     private float radius;
+    private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
     /** Glow colour as 0xRRGGBB: white normally, a festival's accent or focused app colour when enabled. */
     private int glowRgb = 0xFFFFFF;
     /** Glow strength: the white glow stays faint, a coloured one reads as warm halo light. */
-    private int glowAlpha = 0x30;
-    private int rimColor = 0xCCFFFFFF;
+    private int glowAlpha = 0x36;
+    private int rimColor = 0xE8FFFFFF;
     private int lastAccentArgb = Integer.MIN_VALUE;
     /** glass_style rim or halo: no sheen and no fill, only the crisp rim (and, for halo, a lighter outer glow). */
     private boolean flat;
@@ -38,6 +40,7 @@ public class GlassView extends View {
 
     private Bitmap glowMask;
     private Bitmap slabMask;
+    private Bitmap contrastRingMask;
     private Bitmap rimMask;
     private int cachedW;
     private int cachedH;
@@ -50,8 +53,26 @@ public class GlassView extends View {
         density = getResources().getDisplayMetrics().density;
         radius = 20f * density;
         slabPaint.setColor(0xFFFFFFFF);
-        rimPaint.setColor(rimColor);
+        contrastPaint.setColor(palette.glassContrastRingColor);
+        rimPaint.setColor(palette.glassRimColor);
+        glowAlpha = palette.glassGlowAlpha;
         glowPaint.setColor((glowAlpha << 24) | glowRgb);
+    }
+
+    /** Applies the active tvOS 27 palette so focused tiles stay high-contrast on bright artwork/Light mode. */
+    void setPalette(TvOsTheme.Palette p) {
+        TvOsTheme.Palette next = p != null ? p : TvOsTheme.DARK_GLASS;
+        if (this.palette.id == next.id) return;
+        this.palette = next;
+        contrastPaint.setColor(next.glassContrastRingColor);
+        if (lastAccentArgb == 0 || lastAccentArgb == Integer.MIN_VALUE) {
+            rimColor = next.glassRimColor;
+            glowAlpha = next.glassGlowAlpha;
+            rimPaint.setColor(rimColor);
+            int gAlpha = flat ? glowAlpha / 2 : glowAlpha;
+            glowPaint.setColor((gAlpha << 24) | glowRgb);
+        }
+        invalidate();
     }
 
     /** Tints the rim and the outer glow; 0 restores the plain white glass. Zero mask rebuilds. */
@@ -60,8 +81,8 @@ public class GlassView extends View {
         lastAccentArgb = argb;
         if (argb == 0) {
             glowRgb = 0xFFFFFF;
-            glowAlpha = 0x30;
-            rimColor = 0xCCFFFFFF;
+            glowAlpha = palette.glassGlowAlpha;
+            rimColor = palette.glassRimColor;
         } else {
             glowRgb = argb & 0xFFFFFF;
             glowAlpha = 0x76;
@@ -121,6 +142,10 @@ public class GlassView extends View {
             slabMask.recycle();
             slabMask = null;
         }
+        if (contrastRingMask != null) {
+            contrastRingMask.recycle();
+            contrastRingMask = null;
+        }
         if (rimMask != null) {
             rimMask.recycle();
             rimMask = null;
@@ -179,12 +204,23 @@ public class GlassView extends View {
             sc.restore();
         }
 
-        // 3. Crisp anti-aliased rim ALPHA_8 mask.
+        // 3. Outer dark contrast ring ALPHA_8 mask so focused tiles stay unmistakable on pure white artwork.
+        contrastRingMask = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8);
+        Canvas cc = new Canvas(contrastRingMask);
+        Paint cp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        cp.setStyle(Paint.Style.STROKE);
+        cp.setStrokeWidth(2.6f * density);
+        cp.setColor(0xFFFFFFFF);
+        float ringOut = 1.4f * density;
+        cc.drawRoundRect(r.left - ringOut, r.top - ringOut, r.right + ringOut, r.bottom + ringOut,
+                radius + ringOut, radius + ringOut, cp);
+
+        // 4. Crisp anti-aliased rim ALPHA_8 mask.
         rimMask = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8);
         Canvas rc = new Canvas(rimMask);
         Paint rp = new Paint(Paint.ANTI_ALIAS_FLAG);
         rp.setStyle(Paint.Style.STROKE);
-        rp.setStrokeWidth((flat ? 2f : 1.5f) * density);
+        rp.setStrokeWidth((flat ? 2.2f : 1.75f) * density);
         rp.setColor(0xFFFFFFFF);
         rc.drawRoundRect(r, radius, radius, rp);
     }
@@ -202,6 +238,9 @@ public class GlassView extends View {
         }
         if (!flat && slabMask != null && !slabMask.isRecycled()) {
             canvas.drawBitmap(slabMask, null, fullRect, slabPaint);
+        }
+        if (contrastRingMask != null && !contrastRingMask.isRecycled()) {
+            canvas.drawBitmap(contrastRingMask, null, fullRect, contrastPaint);
         }
         if (rimMask != null && !rimMask.isRecycled()) {
             canvas.drawBitmap(rimMask, null, fullRect, rimPaint);

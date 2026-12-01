@@ -29,9 +29,11 @@ import java.util.Set;
 
 /** Displays and rotates a theme's local wallpaper images while Home is visible. */
 final class WallpaperPlayer {
+    private final Context context;
     private final FrameLayout root;
     private final ImageView image;
     private final int backgroundColor;
+    private final boolean wallpaperEnabled;
     private final List<File> files;
     private final long interval;
     private final String order;
@@ -62,8 +64,10 @@ final class WallpaperPlayer {
     private int[] sun;
 
     WallpaperPlayer(Context context, FrameLayout root, Config config) {
+        this.context = context.getApplicationContext();
         this.root = root;
         backgroundColor = config.backgroundColor;
+        wallpaperEnabled = config.wallpaperEnabled;
         files = new ArrayList<>(config.wallpapers);
         interval = config.wallpaperRotationMinutes * 60_000L;
         bitmapConfig = config.wallpaperTrueColor ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
@@ -90,11 +94,13 @@ final class WallpaperPlayer {
         names = config.wallpaperCaptions && config.wallpaperEnabled && !files.isEmpty()
                 ? WallpaperCaptions.read(files.get(0).getParentFile()) : Collections.emptyMap();
         caption = names.isEmpty() ? null : makeCaption(context, root);
-        if (config.wallpaperEnabled && !files.isEmpty()) {
+        if (config.wallpaperEnabled) {
             root.addView(image, 0, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             showFirst();
         }
+        // Pre-warm the dimmed screensaver wallpaper off-thread so ClockActivity/ClockDream opens with 0 ms delay.
+        WallpaperCache.prewarmScreensaver(this.context, config);
     }
 
     /**
@@ -103,12 +109,22 @@ final class WallpaperPlayer {
      * Only the later changes of a rotation decode in the background.
      */
     private void showFirst() {
+        if (files.isEmpty()) {
+            Bitmap fallback = WallpaperCache.getOrDecode(WallpaperCache.SLOT_HOME, context, null,
+                    R.drawable.default_wallpaper, width, height, dimColor, bitmapConfig);
+            if (fallback != null) {
+                show(fallback);
+                displayed = "default_wallpaper";
+            }
+            return;
+        }
         String previous = preferences.getString("image", "");
         List<File> playable = playable();
         File first = WallpaperRotation.find(playable, previous);
         if (first == null) first = WallpaperRotation.pick(playable, previous, order, random);
         while (first != null) {
-            Bitmap bitmap = decode(first);
+            Bitmap bitmap = WallpaperCache.getOrDecode(WallpaperCache.SLOT_HOME, context, first,
+                    0, width, height, dimColor, bitmapConfig);
             if (bitmap != null) {
                 show(bitmap);
                 // The picture covers the whole screen: the root's plain colour under it is overdraw.
@@ -121,9 +137,15 @@ final class WallpaperPlayer {
                 }
                 return;
             }
-            files.remove(first);   // unreadable or over 4K: try another, or keep the plain colour
+            files.remove(first);   // unreadable or over 4K: try another, or fall back to built-in default
             playable = playable();
             first = WallpaperRotation.pick(playable, previous, order, random);
+        }
+        Bitmap fallback = WallpaperCache.getOrDecode(WallpaperCache.SLOT_HOME, context, null,
+                R.drawable.default_wallpaper, width, height, dimColor, bitmapConfig);
+        if (fallback != null) {
+            show(fallback);
+            displayed = "default_wallpaper";
         }
     }
 
@@ -146,6 +168,7 @@ final class WallpaperPlayer {
         // let Android reclaim its native buffer after rendering releases it instead of recycling it mid-frame.
         current = null;
         displayed = "";
+        WallpaperCache.clear();
         root.setBackgroundColor(backgroundColor);
     }
 
@@ -167,7 +190,18 @@ final class WallpaperPlayer {
     }
 
     void update() {
-        if (!active || closed || loading || files.isEmpty()) return;
+        if (!active || closed || loading) return;
+        if (files.isEmpty()) {
+            if (wallpaperEnabled && displayed.isEmpty()) {
+                Bitmap fallback = WallpaperCache.getOrDecode(WallpaperCache.SLOT_HOME, context, null,
+                        R.drawable.default_wallpaper, width, height, dimColor, bitmapConfig);
+                if (fallback != null) {
+                    show(fallback);
+                    displayed = "default_wallpaper";
+                }
+            }
+            return;
+        }
         String previous = preferences.getString("image", "");
         // A picture outside the time of day's group (the group changed) is replaced at once, not after the interval.
         List<File> playable = playable();

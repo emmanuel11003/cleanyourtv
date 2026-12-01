@@ -3,13 +3,13 @@
     android:interpolator="@android:interpolator/decelerate_cubic"
     android:shareInterpolator="true">
     <alpha
-        android:duration="210"
+        android:duration="140"
         android:fromAlpha="0.0"
         android:toAlpha="1.0" />
     <scale
-        android:duration="210"
-        android:fromXScale="1.02"
-        android:fromYScale="1.02"
+        android:duration="140"
+        android:fromXScale="1.01"
+        android:fromYScale="1.01"
         android:pivotX="50%"
         android:pivotY="50%"
         android:toXScale="1.0"

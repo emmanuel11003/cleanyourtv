@@ -27,6 +27,7 @@ final class AdaptiveGlassDrawable extends Drawable {
     private LinearGradient unfocusedShader;
     private int shaderTop = Integer.MIN_VALUE;
     private int shaderBottom = Integer.MIN_VALUE;
+    private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
 
     AdaptiveGlassDrawable(int initialAmbientColor, float density, float radiusPx, boolean oval, boolean stateful) {
         this.density = density;
@@ -35,7 +36,18 @@ final class AdaptiveGlassDrawable extends Drawable {
         this.stateful = stateful;
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(density);
-        rim.setColor(0x38FFFFFF);
+        rim.setColor(palette.pillBorder);
+    }
+
+    void setPalette(TvOsTheme.Palette palette) {
+        TvOsTheme.Palette next = palette != null ? palette : TvOsTheme.DARK_GLASS;
+        if (this.palette.id == next.id) return;
+        this.palette = next;
+        unfocusedShader = null;
+        shaderTop = Integer.MIN_VALUE;
+        shaderBottom = Integer.MIN_VALUE;
+        rebuildShaders(getBounds());
+        invalidateSelf();
     }
 
     @Override
@@ -75,18 +87,20 @@ final class AdaptiveGlassDrawable extends Drawable {
         if (bounds.width() <= 0 || bounds.height() <= 0) return;
         if (focused) {
             fill.setShader(null);
-            fill.setColor(0xF5FFFFFF);
-            rim.setColor(0xFFFFFFFF);
+            fill.setColor(palette.pillFocusFill);
+            rim.setStrokeWidth(1.5f * density);
+            rim.setColor(palette.pillFocusBorder);
         } else {
             fill.setColor(0xFFFFFFFF);
             if (unfocusedShader == null || shaderTop != bounds.top || shaderBottom != bounds.bottom) {
                 shaderTop = bounds.top;
                 shaderBottom = bounds.bottom;
                 unfocusedShader = new LinearGradient(bounds.left, bounds.top, bounds.left, bounds.bottom,
-                        0x2EFFFFFF, 0x14FFFFFF, Shader.TileMode.CLAMP);
+                        palette.pillTop, palette.pillBottom, Shader.TileMode.CLAMP);
             }
             fill.setShader(unfocusedShader);
-            rim.setColor(0x38FFFFFF);
+            rim.setStrokeWidth(density);
+            rim.setColor(palette.pillBorder);
         }
     }
 

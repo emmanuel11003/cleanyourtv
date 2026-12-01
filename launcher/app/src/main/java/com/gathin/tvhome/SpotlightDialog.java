@@ -92,6 +92,7 @@ final class SpotlightDialog {
     private final TextView countBadge;
     private final TextView emptyView;
     private final TextView[] filterChips = new TextView[4];
+    private final TvOsTheme.Palette palette;
     final PopupWindow popup;
     private final int imeScrollCap;
     private final int expandedScrollCap;
@@ -99,22 +100,27 @@ final class SpotlightDialog {
     private int activeCategory = CAT_ALL;
     private boolean catalogReady;
     private boolean dismissing;
+    private final int[] animToken = {0};
+    private final View originFocus;
     private Runnable pendingFilter;
 
     private SpotlightDialog(MainActivity host) {
+        this.originFocus = host.getCurrentFocus();
         this.host = host;
         this.density = host.density;
         boolean smooth = host.animations && !host.reducedMotion;
-        boolean reduceTransparency = Config.load(host).reduceTransparency;
+        Config cfg = Config.load(host);
+        palette = TvOsTheme.resolve(host, cfg);
+        AppleTvUi.invalidatePaletteCaches();
         int rootH = host.root.getHeight();
         if (rootH <= 0) rootH = host.getResources().getDisplayMetrics().heightPixels;
-        this.imeScrollCap = dp(156);
+        this.imeScrollCap = dp(128);
         this.expandedScrollCap = Math.min(dp(320), Math.max(dp(180), rootH - dp(200)));
 
         scrim = new FrameLayout(host);
         scrim.setClipChildren(false);
         scrimBackdrop = new View(host);
-        scrimBackdrop.setBackgroundColor(AppleTvUi.dialogScrimColor(reduceTransparency));
+        scrimBackdrop.setBackgroundColor(palette.scrimColor);
         scrimBackdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         scrimBackdrop.setOnClickListener(v -> dismiss());
         scrim.addView(scrimBackdrop, new FrameLayout.LayoutParams(
@@ -123,7 +129,7 @@ final class SpotlightDialog {
         panel = new LinearLayout(host);
         panel.forceHasOverlappingRendering(false);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundResource(AppleTvUi.dialogBgRes(reduceTransparency));
+        panel.setBackground(AppleTvUi.dialogDrawable(host, palette));
         panel.setPadding(dp(18), dp(14), dp(18), dp(14));
         panel.setClickable(true);
         panel.setClipChildren(true);
@@ -134,20 +140,20 @@ final class SpotlightDialog {
         LinearLayout searchBar = new LinearLayout(host);
         searchBar.setOrientation(LinearLayout.HORIZONTAL);
         searchBar.setGravity(Gravity.CENTER_VERTICAL);
-        searchBar.setBackgroundResource(R.drawable.quick_settings_tile_bg);
+        searchBar.setBackground(AppleTvUi.tileDrawable(host, palette));
         searchBar.setPadding(dp(14), dp(8), dp(12), dp(8));
 
         ImageView searchIcon = new ImageView(host);
         searchIcon.setImageResource(R.drawable.ic_search);
-        searchIcon.setColorFilter(0xFFA8C7FA);
+        searchIcon.setColorFilter(palette.accent);
         LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(dp(20), dp(20));
         siLp.setMarginEnd(dp(10));
         searchBar.addView(searchIcon, siLp);
 
         input = new EditText(host);
         input.setHint(R.string.spotlight_hint);
-        input.setHintTextColor(0xFFA8B3C5);
-        input.setTextColor(0xFFFFFFFF);
+        input.setHintTextColor(palette.textMuted);
+        input.setTextColor(palette.textPrimary);
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
         input.setBackground(null);
         input.setSingleLine(true);
@@ -163,8 +169,8 @@ final class SpotlightDialog {
         clearBtn = new TextView(host);
         clearBtn.setText("\u2715");
         clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        clearBtn.setTextColor(host.getColorStateList(R.color.quick_tile_text_color));
-        clearBtn.setBackgroundResource(R.drawable.quick_settings_circle_bg);
+        clearBtn.setTextColor(AppleTvUi.pillTextColors(palette));
+        clearBtn.setBackground(AppleTvUi.circleDrawable(host, palette));
         clearBtn.setGravity(Gravity.CENTER);
         clearBtn.setFocusable(true);
         clearBtn.setClickable(true);
@@ -180,9 +186,9 @@ final class SpotlightDialog {
         searchBar.addView(clearBtn, clrLp);
 
         countBadge = new TextView(host);
-        countBadge.setTextColor(0xFFFFFFFF);
+        countBadge.setTextColor(palette.textSecondary);
         countBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        countBadge.setPadding(dp(10), 0, dp(2), 0);
+        countBadge.setPadding(dp(8), 0, dp(4), 0);
         searchBar.addView(countBadge, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -202,8 +208,8 @@ final class SpotlightDialog {
             TextView chip = new TextView(host);
             chip.setText(chipLabels[i]);
             chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            chip.setTextColor(host.getColorStateList(R.color.quick_tile_text_color));
-            chip.setBackgroundResource(R.drawable.quick_settings_tile_bg);
+            chip.setTextColor(AppleTvUi.tileTextColors(palette));
+            chip.setBackground(AppleTvUi.tileDrawable(host, palette));
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(dp(14), dp(5), dp(14), dp(5));
             chip.setFocusable(true);
@@ -244,7 +250,7 @@ final class SpotlightDialog {
 
         emptyView = new TextView(host);
         emptyView.setText(R.string.spotlight_empty);
-        emptyView.setTextColor(0xFFFFFFFF);
+        emptyView.setTextColor(palette.textSecondary);
         emptyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         emptyView.setGravity(Gravity.CENTER);
         emptyView.setPadding(0, dp(28), 0, dp(28));
@@ -254,6 +260,8 @@ final class SpotlightDialog {
 
         scroll = new AppleTvUi.MaxHeightScrollView(host, imeScrollCap);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(dp(18));
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.setClipChildren(true);
         scroll.setClipToPadding(true);
@@ -293,9 +301,18 @@ final class SpotlightDialog {
         popup.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         popup.setAnimationStyle(0);
         popup.setOnDismissListener(() -> {
+            animToken[0]++;
             cancelPendingFilter();
             hideIme();
             if (host.openPopup == popup) host.openPopup = null;
+            if (!host.isFinishing() && !host.isDestroyed() && host.hasWindowFocus()) {
+                if (originFocus != null && originFocus.isAttachedToWindow()
+                        && originFocus.getVisibility() == View.VISIBLE && originFocus.isFocusable()) {
+                    originFocus.requestFocus();
+                } else {
+                    host.restoreFocus();
+                }
+            }
         });
 
         input.setOnFocusChangeListener((v, hasFocus) -> updateScrollMaxHeight(hasFocus));
@@ -347,15 +364,15 @@ final class SpotlightDialog {
         SpotlightDialog dlg = new SpotlightDialog(host);
         host.openPopup = dlg.popup;
         dlg.popup.showAtLocation(host.root, Gravity.NO_GRAVITY, 0, 0);
-        if (host.animations) {
-            long dur = host.reducedMotion ? Motion.REDUCED_MS : 200L;
+        if (host.animations && Motion.animatorsEnabled()) {
+            long dur = host.reducedMotion ? Motion.REDUCED_MS : Motion.MODAL_OPEN_MS;
             dlg.scrimBackdrop.setAlpha(0f);
             dlg.scrimBackdrop.animate().alpha(1f).setDuration(dur).setInterpolator(Motion.EASE_OUT).start();
             dlg.panel.setAlpha(0f);
             if (!host.reducedMotion) {
-                dlg.panel.setTranslationY(-dlg.dp(18));
-                dlg.panel.setScaleX(0.97f);
-                dlg.panel.setScaleY(0.97f);
+                dlg.panel.setTranslationY(-dlg.dp(8));
+                dlg.panel.setScaleX(Motion.MODAL_OPEN_START_SCALE);
+                dlg.panel.setScaleY(Motion.MODAL_OPEN_START_SCALE);
             }
             dlg.panel.animate()
                     .alpha(1f)
@@ -365,6 +382,12 @@ final class SpotlightDialog {
                     .setDuration(dur)
                     .setInterpolator(Motion.EASE_OUT)
                     .start();
+        } else {
+            dlg.scrimBackdrop.setAlpha(1f);
+            dlg.panel.setAlpha(1f);
+            dlg.panel.setTranslationY(0f);
+            dlg.panel.setScaleX(1f);
+            dlg.panel.setScaleY(1f);
         }
         dlg.loadCatalogAsync();
         dlg.input.requestFocus();
@@ -376,15 +399,18 @@ final class SpotlightDialog {
             if (chip == null) continue;
             boolean selected = (i == activeCategory);
             chip.setAlpha(selected ? 1f : 0.72f);
+            chip.setTypeface(selected ? AppleTvUi.sansMedium() : AppleTvUi.sansRegular());
+            chip.setTextColor(selected ? AppleTvUi.rowTitleColors(palette) : AppleTvUi.rowValueColors(palette));
             chip.setSelected(selected);
         }
     }
 
     private void animateCategorySwitch() {
-        if (host.animations && scroll != null && resultsBox != null && scroll.getVisibility() == View.VISIBLE) {
+        if (host.animations && Motion.animatorsEnabled() && scroll != null && resultsBox != null
+                && scroll.getVisibility() == View.VISIBLE) {
             resultsBox.animate().cancel();
-            resultsBox.setAlpha(0.25f);
-            resultsBox.animate().alpha(1f).setDuration(host.reducedMotion ? 70L : 130L)
+            resultsBox.setAlpha(0.35f);
+            resultsBox.animate().alpha(1f).setDuration(host.reducedMotion ? 60L : 90L)
                     .setInterpolator(Motion.EASE_OUT).start();
         }
     }
@@ -398,36 +424,37 @@ final class SpotlightDialog {
 
     private void scheduleFilter(String query) {
         cancelPendingFilter();
-        pendingFilter = () -> {
-            pendingFilter = null;
-            if (popup.isShowing() && !host.isFinishing() && !host.isDestroyed()) {
-                renderMatches(query);
-            }
-        };
-        LauncherExecutors.main().postDelayed(pendingFilter, 35L);
+        if (popup.isShowing() && !host.isFinishing() && !host.isDestroyed()) {
+            renderMatches(query);
+        }
     }
 
     void dismiss() {
         cancelPendingFilter();
         hideIme();
         if (!popup.isShowing() || dismissing) return;
-        if (!host.animations) {
+        if (!host.animations || !Motion.animatorsEnabled()) {
+            animToken[0]++;
+            scrimBackdrop.animate().cancel();
+            panel.animate().cancel();
             popup.dismiss();
             return;
         }
         dismissing = true;
-        long dur = host.reducedMotion ? 70L : 135L;
+        final int myToken = ++animToken[0];
+        long dur = host.reducedMotion ? 70L : Motion.MODAL_CLOSE_MS;
         scrimBackdrop.animate().cancel();
         scrimBackdrop.animate().alpha(0f).setDuration(dur).setInterpolator(Motion.EASE_OUT).start();
         panel.animate().cancel();
         panel.animate()
                 .alpha(0f)
-                .translationY(host.reducedMotion ? 0f : -dp(14))
-                .scaleX(host.reducedMotion ? 1f : 0.97f)
-                .scaleY(host.reducedMotion ? 1f : 0.97f)
+                .translationY(host.reducedMotion ? 0f : -dp(6))
+                .scaleX(host.reducedMotion ? 1f : Motion.MODAL_CLOSE_END_SCALE)
+                .scaleY(host.reducedMotion ? 1f : Motion.MODAL_CLOSE_END_SCALE)
                 .setDuration(dur)
                 .setInterpolator(Motion.EASE_OUT)
                 .withEndAction(() -> {
+                    if (animToken[0] != myToken) return;
                     dismissing = false;
                     if (popup.isShowing()) {
                         try {
@@ -454,8 +481,8 @@ final class SpotlightDialog {
         if (liveImeInsetPx > dp(80)) {
             int rootH = host.root.getHeight();
             if (rootH <= 0) rootH = host.getResources().getDisplayMetrics().heightPixels;
-            int aboveIme = rootH - liveImeInsetPx - dp(158);
-            cap = Math.min(cap, Math.max(dp(116), aboveIme));
+            int aboveIme = rootH - liveImeInsetPx - dp(176);
+            cap = Math.min(cap, Math.max(dp(108), aboveIme));
         } else if (inputFocused) {
             cap = Math.min(cap, imeScrollCap);
         }
@@ -699,7 +726,7 @@ final class SpotlightDialog {
         row.setLayoutParams(lp);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackgroundResource(R.drawable.quick_settings_tile_bg);
+        row.setBackground(AppleTvUi.tileDrawable(host, palette));
         row.setPadding(dp(12), dp(9), dp(14), dp(9));
         row.setFocusable(true);
         row.setClickable(true);
@@ -713,7 +740,7 @@ final class SpotlightDialog {
             iconView.setImageDrawable(item.icon);
         } else if (item.iconRes != 0) {
             iconView.setImageResource(item.iconRes);
-            iconView.setImageTintList(host.getColorStateList(R.color.quick_tile_icon_color));
+            iconView.setImageTintList(AppleTvUi.tileIconColors(palette));
             iconView.setDuplicateParentStateEnabled(true);
         }
         row.addView(iconView);
@@ -724,9 +751,9 @@ final class SpotlightDialog {
         col.setDuplicateParentStateEnabled(true);
 
         TextView title = new TextView(host);
-        title.setText(highlightMatch(item.title, query));
+        title.setText(highlightMatch(item.title, query, palette.accent));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        title.setTextColor(host.getColorStateList(R.color.quick_tile_text_color));
+        title.setTextColor(AppleTvUi.tileTextColors(palette));
         title.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
@@ -737,7 +764,7 @@ final class SpotlightDialog {
             TextView sub = new TextView(host);
             sub.setText(item.subtitle);
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            sub.setTextColor(host.getColorStateList(R.color.quick_tile_sub_color));
+            sub.setTextColor(AppleTvUi.tileSubColors(palette));
             sub.setSingleLine(true);
             sub.setEllipsize(TextUtils.TruncateAt.END);
             sub.setDuplicateParentStateEnabled(true);
@@ -748,7 +775,7 @@ final class SpotlightDialog {
         TextView hint = new TextView(host);
         hint.setText(item.category == CAT_APPS ? "Open" : item.category == CAT_INPUTS ? "Switch" : "Run");
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        hint.setTextColor(host.getColorStateList(R.color.quick_tile_sub_color));
+        hint.setTextColor(AppleTvUi.tileSubColors(palette));
         hint.setDuplicateParentStateEnabled(true);
         hint.setPadding(dp(10), 0, 0, 0);
         row.addView(hint);
@@ -772,12 +799,12 @@ final class SpotlightDialog {
         return row;
     }
 
-    private static CharSequence highlightMatch(String title, String query) {
+    private static CharSequence highlightMatch(String title, String query, int accentColor) {
         if (title == null || query == null || query.isEmpty()) return title;
         int idx = title.toLowerCase(Locale.ROOT).indexOf(query.toLowerCase(Locale.ROOT));
         if (idx < 0) return title;
         SpannableString span = new SpannableString(title);
-        span.setSpan(new ForegroundColorSpan(0xFFA8C7FA), idx,
+        span.setSpan(new ForegroundColorSpan(accentColor), idx,
                 Math.min(title.length(), idx + query.length()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return span;
     }

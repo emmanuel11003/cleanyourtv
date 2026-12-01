@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -63,10 +64,13 @@ public final class QuickSettingsActivity extends Activity {
     private boolean animationsEnabled;
     private boolean reducedMotion;
     private boolean reduceTransparency;
+    private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
     private int[] settingsKeycodes = new int[0];
     private boolean launchingChild;
     private boolean editMode;
     private boolean closing;
+    private boolean reopenedInFlight;
+    private final int[] drawerAnimToken = {0};
     private boolean firstResume = true;
 
     private MediaNowPlaying mediaNowPlaying;
@@ -133,26 +137,67 @@ public final class QuickSettingsActivity extends Activity {
         setupMediaCard();
         renderTileArea(null);
         Motion.animateDrawerOpen(scrimBackdrop, panel, animationsEnabled, reducedMotion,
-                getResources().getDisplayMetrics().density);
+                getResources().getDisplayMetrics().density, drawerAnimToken, false);
         quickTilesContainer.post(this::focusFirstControl);
     }
 
     private void applyThemeSurface() {
+        palette = TvOsTheme.resolve(this, cfg);
+        AppleTvUi.invalidatePaletteCaches();
         if (scrimBackdrop != null) {
-            scrimBackdrop.setBackgroundColor(reduceTransparency ? 0xCC06070A : 0x52000000);
+            scrimBackdrop.setBackgroundColor(palette.scrimColor);
         }
         if (panel != null) {
-            panel.setBackgroundResource(AppleTvUi.panelBgRes(reduceTransparency));
+            panel.setBackground(AppleTvUi.panelDrawable(this, palette));
+        }
+        TextView quickDate = findViewById(R.id.quickDate);
+        if (quickDate != null) quickDate.setTextColor(palette.accent);
+        TextView quickClock = findViewById(R.id.quickClock);
+        if (quickClock != null) quickClock.setTextColor(palette.textPrimary);
+        TextView quickAmPm = findViewById(R.id.quickAmPm);
+        if (quickAmPm != null) quickAmPm.setTextColor(palette.textSecondary);
+        if (btnAllSettings instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) btnAllSettings;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View c = vg.getChildAt(i);
+                if (c instanceof TextView) {
+                    ((TextView) c).setTextColor(AppleTvUi.tileTextColors(palette));
+                }
+            }
         }
         if (btnAllSettingsCircle != null) {
-            btnAllSettingsCircle.setBackgroundResource(AppleTvUi.tileBgRes(reduceTransparency));
+            btnAllSettingsCircle.setBackground(AppleTvUi.circleDrawable(this, palette));
         }
         if (btnAllSettingsIcon != null) {
-            btnAllSettingsIcon.setImageTintList(AppleTvUi.colorStateList(this, AppleTvUi.tileIconColorRes(reduceTransparency)));
+            btnAllSettingsIcon.setImageTintList(AppleTvUi.pillTextColors(palette));
             btnAllSettingsIcon.setImageTintMode(PorterDuff.Mode.SRC_IN);
         }
         if (btnEditControls != null && btnEditControlsLabel != null) {
-            AppleTvUi.applyRowVisual(this, btnEditControls, btnEditControlsLabel, null, null, reduceTransparency);
+            AppleTvUi.applyRowVisual(this, btnEditControls, btnEditControlsLabel, null, null, palette);
+        }
+        TextView footerHint = findViewById(R.id.quickFooterHint);
+        if (footerHint != null) footerHint.setTextColor(palette.textMuted);
+        ImageView mediaIcon = findViewById(R.id.quickMediaIcon);
+        if (mediaIcon != null) mediaIcon.setImageTintList(ColorStateList.valueOf(palette.accent));
+        if (quickMediaCard != null) {
+            quickMediaCard.setBackground(AppleTvUi.tileDrawable(this, palette));
+        }
+        if (quickMediaOpen != null) {
+            quickMediaOpen.setBackground(AppleTvUi.rowDrawable(this, palette));
+        }
+        if (quickMediaTitle != null) {
+            quickMediaTitle.setTextColor(AppleTvUi.rowTitleColors(palette));
+        }
+        if (quickMediaArtist != null) {
+            quickMediaArtist.setTextColor(AppleTvUi.rowValueColors(palette));
+        }
+        if (quickMediaPlayPause != null) {
+            quickMediaPlayPause.setBackground(AppleTvUi.tileDrawable(this, palette));
+            quickMediaPlayPause.setTextColor(AppleTvUi.tileTextColors(palette));
+        }
+        if (quickMediaNext != null) {
+            quickMediaNext.setBackground(AppleTvUi.tileDrawable(this, palette));
+            quickMediaNext.setTextColor(AppleTvUi.tileTextColors(palette));
         }
     }
 
@@ -165,25 +210,25 @@ public final class QuickSettingsActivity extends Activity {
         quickMediaNext = findViewById(R.id.quickMediaNext);
 
         if (quickMediaCard != null) {
-            quickMediaCard.setBackgroundResource(AppleTvUi.tileBgRes(reduceTransparency));
+            quickMediaCard.setBackground(AppleTvUi.tileDrawable(this, palette));
         }
         if (quickMediaOpen != null) {
-            quickMediaOpen.setBackgroundResource(AppleTvUi.rowBgRes(reduceTransparency));
+            quickMediaOpen.setBackground(AppleTvUi.rowDrawable(this, palette));
             AppleTvUi.attachRowFocus(quickMediaOpen, animateTransitions, reducedMotion, null);
         }
         if (quickMediaTitle != null) {
-            quickMediaTitle.setTextColor(AppleTvUi.colorStateList(this, AppleTvUi.rowTitleColorRes(reduceTransparency)));
+            quickMediaTitle.setTextColor(AppleTvUi.rowTitleColors(palette));
         }
         if (quickMediaArtist != null) {
-            quickMediaArtist.setTextColor(AppleTvUi.colorStateList(this, AppleTvUi.rowValueColorRes(reduceTransparency)));
+            quickMediaArtist.setTextColor(AppleTvUi.rowValueColors(palette));
         }
         if (quickMediaPlayPause != null) {
-            quickMediaPlayPause.setBackgroundResource(AppleTvUi.tileBgRes(reduceTransparency));
-            quickMediaPlayPause.setTextColor(AppleTvUi.colorStateList(this, AppleTvUi.tileTextColorRes(reduceTransparency)));
+            quickMediaPlayPause.setBackground(AppleTvUi.tileDrawable(this, palette));
+            quickMediaPlayPause.setTextColor(AppleTvUi.tileTextColors(palette));
         }
         if (quickMediaNext != null) {
-            quickMediaNext.setBackgroundResource(AppleTvUi.tileBgRes(reduceTransparency));
-            quickMediaNext.setTextColor(AppleTvUi.colorStateList(this, AppleTvUi.tileTextColorRes(reduceTransparency)));
+            quickMediaNext.setBackground(AppleTvUi.tileDrawable(this, palette));
+            quickMediaNext.setTextColor(AppleTvUi.tileTextColors(palette));
         }
 
         if (!cfg.showNowPlayingQuickSettings) {
@@ -238,7 +283,7 @@ public final class QuickSettingsActivity extends Activity {
         if (visible.isEmpty()) {
             TextView empty = new TextView(this);
             empty.setText(R.string.qs_all_hidden_hint);
-            empty.setTextColor(reduceTransparency ? 0xFFD4D8E2 : 0xFFA4AAB8);
+            empty.setTextColor(palette.textSecondary);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(12), dp(28), dp(12), dp(28));
@@ -293,13 +338,13 @@ public final class QuickSettingsActivity extends Activity {
             row.setTag(tileId);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPaddingRelative(dp(12), dp(5), dp(12), dp(5));
+            row.setPaddingRelative(dp(12), dp(7), dp(12), dp(7));
             row.setFocusable(true);
             row.setClickable(true);
             row.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = (i == total - 1) ? 0 : dp(3);
+            lp.bottomMargin = (i == total - 1) ? 0 : dp(4);
             row.setLayoutParams(lp);
 
             TextView title = new TextView(this);
@@ -323,17 +368,17 @@ public final class QuickSettingsActivity extends Activity {
             View pill = new View(this);
             LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(dp(18), dp(10));
             pLp.setMarginStart(dp(8));
-            pill.setBackgroundResource(visible[0] ? R.drawable.appletv_switch_on : R.drawable.appletv_switch_off);
+            pill.setBackground(AppleTvUi.switchTrackDrawable(this, palette, visible[0]));
             row.addView(pill, pLp);
 
-            AppleTvUi.applyRowVisual(this, row, title, state, null, reduceTransparency);
+            AppleTvUi.applyRowVisual(this, row, title, state, null, palette);
             AppleTvUi.attachRowFocus(row, animateTransitions, reducedMotion, null);
             row.setOnClickListener(v -> {
                 UiFeedback.playClick(v);
                 visible[0] = !visible[0];
                 QuickSettingsPrefs.setTileVisible(this, tileId, visible[0]);
                 state.setText(visible[0] ? R.string.opt_on : R.string.opt_off);
-                pill.setBackgroundResource(visible[0] ? R.drawable.appletv_switch_on : R.drawable.appletv_switch_off);
+                pill.setBackground(AppleTvUi.switchTrackDrawable(this, palette, visible[0]));
             });
 
             quickTilesContainer.addView(row);
@@ -353,21 +398,21 @@ public final class QuickSettingsActivity extends Activity {
         tile.setOrientation(LinearLayout.HORIZONTAL);
         tile.setGravity(Gravity.CENTER_VERTICAL);
         tile.setPaddingRelative(dp(11), dp(8), dp(10), dp(8));
-        tile.setBackgroundResource(AppleTvUi.tileBgRes(reduceTransparency));
+        tile.setBackground(AppleTvUi.tileDrawable(this, palette));
         tile.setFocusable(true);
         tile.setClickable(true);
         tile.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
 
         ImageView icon = new ImageView(this);
         icon.setImageResource(tileIconRes(id));
-        icon.setImageTintList(AppleTvUi.colorStateList(this, AppleTvUi.tileIconColorRes(reduceTransparency)));
+        icon.setImageTintList(AppleTvUi.tileIconColors(palette));
         icon.setImageTintMode(PorterDuff.Mode.SRC_IN);
         icon.setDuplicateParentStateEnabled(true);
         tile.addView(icon, new LinearLayout.LayoutParams(dp(18), dp(18)));
 
         TextView label = new TextView(this);
         label.setText(tileLabelRes(id));
-        label.setTextColor(AppleTvUi.colorStateList(this, AppleTvUi.tileTextColorRes(reduceTransparency)));
+        label.setTextColor(AppleTvUi.tileTextColors(palette));
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         label.setTypeface(AppleTvUi.sansMedium());
         label.setSingleLine(true);
@@ -506,6 +551,7 @@ public final class QuickSettingsActivity extends Activity {
         try {
             startActivity(screensaver);
             finish();
+            Motion.applyFadeTransition(this, animationsEnabled);
         } catch (ActivityNotFoundException | SecurityException e) {
             launchingChild = false;
         }
@@ -580,8 +626,17 @@ public final class QuickSettingsActivity extends Activity {
 
     private void openNotifications() {
         Intent builtIn = new Intent(this, NotificationPanelActivity.class)
+                .putExtra(NotificationPanelActivity.EXTRA_FROM_QUICK_SETTINGS, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        safeStart(builtIn);
+        launchingChild = true;
+        try {
+            startActivity(builtIn);
+            Motion.cancelDrawer(scrimBackdrop, panel, drawerAnimToken);
+            finish();
+            Motion.applyNoneTransition(this);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            launchingChild = false;
+        }
     }
 
     private void runRamBoost() {
@@ -612,8 +667,7 @@ public final class QuickSettingsActivity extends Activity {
         }
         if (boostRamLabel != null) {
             final TextView target = boostRamLabel;
-            long delay = (firstResume && animationsEnabled && !reducedMotion) ? 220L : 0L;
-            Runnable queryRam = () -> LauncherExecutors.io().execute(() -> {
+            LauncherExecutors.io().execute(() -> {
                 MemoryBooster.Snapshot snap = MemoryBooster.readSnapshot(this);
                 LauncherExecutors.main().post(() -> {
                     if (!isFinishing() && !isDestroyed() && boostRamLabel == target) {
@@ -621,11 +675,6 @@ public final class QuickSettingsActivity extends Activity {
                     }
                 });
             });
-            if (delay > 0L) {
-                target.postDelayed(queryRam, delay);
-            } else {
-                queryRam.run();
-            }
         }
     }
 
@@ -676,21 +725,24 @@ public final class QuickSettingsActivity extends Activity {
     }
 
     private void animateTileAreaSwap() {
-        if (!animationsEnabled || quickTilesContainer == null) return;
+        if (!animationsEnabled || !Motion.animatorsEnabled() || quickTilesContainer == null) return;
         quickTilesContainer.animate().cancel();
         quickTilesContainer.setAlpha(0f);
         quickTilesContainer.setTranslationY(reducedMotion ? 0f : dp(8));
         quickTilesContainer.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setDuration(reducedMotion ? Motion.REDUCED_MS : 170L)
+                .setDuration(reducedMotion ? Motion.REDUCED_MS : 120L)
                 .setInterpolator(Motion.EASE_OUT)
                 .start();
     }
 
     private void applyOpenTransition() {
-        if (animateTransitions) {
+        boolean sysAnim = Motion.animatorsEnabled();
+        if (animateTransitions && sysAnim) {
             overridePendingTransition(R.anim.app_open_enter, R.anim.app_open_exit);
+        } else if (animationsEnabled && sysAnim) {
+            overridePendingTransition(R.anim.screen_fade_in, R.anim.screen_fade_out);
         } else {
             overridePendingTransition(0, 0);
         }
@@ -750,7 +802,7 @@ public final class QuickSettingsActivity extends Activity {
         if (closing || isFinishing()) return;
         closing = true;
         Motion.animateDrawerClose(scrimBackdrop, panel, animationsEnabled, reducedMotion,
-                getResources().getDisplayMetrics().density, () -> {
+                getResources().getDisplayMetrics().density, drawerAnimToken, () -> {
                     if (!isFinishing()) {
                         finish();
                         applyCloseTransition();
@@ -761,6 +813,14 @@ public final class QuickSettingsActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (closing && !isFinishing()) {
+            // Reopened mid-dismissal: invalidate old close completion and glide back open from current position.
+            closing = false;
+            reopenedInFlight = true;
+            Motion.animateDrawerOpen(scrimBackdrop, panel, animationsEnabled, reducedMotion,
+                    getResources().getDisplayMetrics().density, drawerAnimToken, true);
+            return;
+        }
         closeWithMorph();
     }
 
@@ -778,8 +838,23 @@ public final class QuickSettingsActivity extends Activity {
 
     @Override
     protected void onStop() {
+        Motion.cancelDrawer(scrimBackdrop, panel, drawerAnimToken);
         if (mediaNowPlaying != null) mediaNowPlaying.stop();
+        if (!isFinishing()) {
+            finish();
+            if (!launchingChild) {
+                applyCloseTransition();
+            }
+        }
         super.onStop();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        cfg = Config.load(this);
+        applyThemeSurface();
+        renderTileArea(null);
     }
 
     @Override
@@ -788,6 +863,11 @@ public final class QuickSettingsActivity extends Activity {
         launchingChild = false;
         if (firstResume) {
             firstResume = false;
+            return;
+        }
+        if (reopenedInFlight) {
+            reopenedInFlight = false;
+            updateHeaderClock();
             return;
         }
         cfg = Config.load(this);
@@ -807,16 +887,11 @@ public final class QuickSettingsActivity extends Activity {
         if (quickClock instanceof LiveClockView) {
             ((LiveClockView) quickClock).stopTicking();
         }
-        if (!isFinishing()) {
-            finish();
-            if (!launchingChild) {
-                applyCloseTransition();
-            }
-        }
     }
 
     @Override
     protected void onDestroy() {
+        Motion.cancelDrawer(scrimBackdrop, panel, drawerAnimToken);
         if (layoutMainPanel != null) {
             layoutMainPanel.animate().cancel();
         }

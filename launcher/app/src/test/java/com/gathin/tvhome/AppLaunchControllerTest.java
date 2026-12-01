@@ -217,4 +217,13 @@ public class AppLaunchControllerTest {
         assertTrue("New tile launch must be accepted immediately after cancellation", second);
         assertEquals(1, count[0]);
     }
+
+    @Test
+    public void resetIfSameEntryClearsOnlyMatchingLaunch() {
+        AppLaunchController controller = new AppLaunchController();
+        controller.requestLaunch(null, null, true, false, 1.045f, (entry, animated) -> {});
+        assertTrue(controller.isLaunching());
+        controller.resetIfSameEntry(null);
+        assertFalse("Matching entry should clear launch guard", controller.isLaunching());
+    }
 }

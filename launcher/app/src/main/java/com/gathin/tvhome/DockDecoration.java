@@ -19,7 +19,11 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     private final float density;
     private final Paint band = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+    private final Paint outerEdge = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final RectF rect = new RectF();
+    private final boolean translucent;
+    private final int opacity;
+    private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
 
     /** Extra band below the tiles for their names (always_show_names), in px. */
     private final float namesRoom;
@@ -61,10 +65,36 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         this.lightGlass = lightGlass;
         this.evenPadding = evenPadding;
         this.bandVisible = bandVisible;
-        band.setColor(translucent ? 0x8C121014 : (Math.round(opacity * 2.55f) << 24) | 0x141416);
+        this.translucent = translucent;
+        this.opacity = opacity;
+        outerEdge.setStyle(Paint.Style.STROKE);
+        outerEdge.setStrokeWidth(density);
         edge.setStyle(Paint.Style.STROKE);
         edge.setStrokeWidth(density);
-        edge.setColor(lightGlass ? 0x38FFFFFF : translucent ? 0x26FFFFFF : 0x1FFFFFFF);
+        applyPaletteColors();
+    }
+
+    void setPalette(TvOsTheme.Palette p) {
+        TvOsTheme.Palette next = p != null ? p : TvOsTheme.DARK_GLASS;
+        if (this.palette.id == next.id) return;
+        this.palette = next;
+        glassShader = null;
+        lastShaderHeight = -1f;
+        applyPaletteColors();
+    }
+
+    private void applyPaletteColors() {
+        if (palette.opaque || palette.light) {
+            band.setShader(null);
+            band.setColor(palette.dockTop);
+            edge.setColor(palette.dockBorder);
+            outerEdge.setColor(palette.dockContrastBorder);
+        } else {
+            band.setShader(null);
+            band.setColor(translucent ? 0x8C121014 : (Math.round(opacity * 2.55f) << 24) | 0x141416);
+            edge.setColor(lightGlass ? 0x38FFFFFF : translucent ? 0x26FFFFFF : 0x1FFFFFFF);
+            outerEdge.setColor(0x00000000);
+        }
     }
 
     /** Concentric corners: the band's radius is the tiles' radius plus the band's padding around them. */
@@ -131,6 +161,7 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             if (!Float.isNaN(cachedDockRight)) rect.right = Math.max(rect.right, cachedDockRight);
         }
 
+        float cardTop = rect.top;
         float pad = 14 * density;
         // The band can only draw inside the grid, and the first and last dock tiles sit 12dp in from its
         // edges: a full 14dp at the sides sliced the rounded ends flat (#454). Keep the sides, with the
@@ -160,19 +191,31 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             // sliced square there.
             rect.left = Math.max(rect.left, density);
             rect.right = Math.min(rect.right, parent.getWidth() - density);
+        } else if (cardTop > 0f && rect.top < density) {
+            // Keep the rounded top border intact while the dock tiles are still visible below the top bar.
+            rect.top = density;
         }
         rect.bottom += namesRoom;
-        if (lightGlass) {
+        if (lightGlass || (palette.light && !palette.opaque)) {
             float bandHeight = rect.height();
+            int topC = palette.light ? palette.dockTop : 0x24FFFFFF;
+            int botC = palette.light ? palette.dockBottom : 0x0DFFFFFF;
             if (glassShader == null || Math.abs(bandHeight - lastShaderHeight) > 1f) {
-                glassShader = new LinearGradient(0f, 0f, 0f, bandHeight, 0x24FFFFFF, 0x0DFFFFFF, Shader.TileMode.CLAMP);
+                glassShader = new LinearGradient(0f, 0f, 0f, bandHeight, topC, botC, Shader.TileMode.CLAMP);
                 lastShaderHeight = bandHeight;
                 band.setShader(glassShader);
             }
             shaderMatrix.setTranslate(0f, rect.top);
             glassShader.setLocalMatrix(shaderMatrix);
+        } else {
+            band.setShader(null);
         }
         c.drawRoundRect(rect, radius, radius, band);
+        if ((outerEdge.getColor() >>> 24) > 0) {
+            rect.inset(-density, -density);
+            c.drawRoundRect(rect, radius + density, radius + density, outerEdge);
+            rect.inset(density, density);
+        }
         c.drawRoundRect(rect, radius, radius, edge);
     }
 }

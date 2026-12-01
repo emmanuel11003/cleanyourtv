@@ -32,23 +32,32 @@ final class HomeMenus {
     }
 
     static PopupWindow glassPopup(MainActivity host, View panel, int width) {
+        TvOsTheme.Palette p = TvOsTheme.resolve(host, Config.load(host));
+        panel.setBackground(AppleTvUi.popupPanelDrawable(host, p));
         panel.forceHasOverlappingRendering(false);
         final boolean[] dismissing = {false};
         final PopupWindow popup = new PopupWindow(panel, width, ViewGroup.LayoutParams.WRAP_CONTENT, true) {
             @Override
             public void dismiss() {
-                if (dismissing[0] || !isShowing() || !host.animations) {
-                    super.dismiss();
+                if (dismissing[0] || !isShowing() || !host.animations || !Motion.animatorsEnabled()) {
+                    panel.animate().cancel();
+                    dismissing[0] = false;
+                    if (isShowing()) {
+                        try {
+                            super.dismiss();
+                        } catch (IllegalArgumentException ignored) {
+                        }
+                    }
                     return;
                 }
                 dismissing[0] = true;
                 panel.animate().cancel();
                 panel.setPivotY(0f);
-                long dur = host.reducedMotion ? 65L : 115L;
+                long dur = host.reducedMotion ? 65L : 105L;
                 panel.animate()
                         .alpha(0f)
-                        .scaleY(host.reducedMotion ? 1f : 0.94f)
-                        .translationY(host.reducedMotion ? 0f : -6f * host.density)
+                        .scaleY(host.reducedMotion ? 1f : 0.96f)
+                        .translationY(host.reducedMotion ? 0f : -5f * host.density)
                         .setDuration(dur)
                         .setInterpolator(DROP_INTERPOLATOR)
                         .withEndAction(() -> {
@@ -77,38 +86,48 @@ final class HomeMenus {
     /** Drop in: fade and unfold from the top edge, hanging under the anchor pill. */
     static void dropIn(PopupWindow popup, View panel, View anchor, int gravity,
                        float density, boolean animations, boolean reducedMotion) {
-        if (!animations) {
+        if (!animations || !Motion.animatorsEnabled()) {
+            panel.setAlpha(1f);
+            panel.setScaleY(1f);
+            panel.setTranslationY(0f);
             popup.showAsDropDown(anchor, 0, (int) (10 * density), gravity);
             return;
         }
         panel.setAlpha(0f);
         panel.setPivotY(0f);
-        panel.setScaleY(0.92f);
-        panel.setTranslationY(-8 * density);
+        panel.setScaleY(reducedMotion ? 1f : 0.95f);
+        panel.setTranslationY(reducedMotion ? 0f : -6 * density);
         popup.showAsDropDown(anchor, 0, (int) (10 * density), gravity);
         springIn(panel, reducedMotion);
     }
 
     /** Smoothly springs a popup panel into place (scaleY + translationY) with alpha fade. */
     static void springIn(View panel, boolean reducedMotion) {
+        if (!Motion.animatorsEnabled()) {
+            panel.setAlpha(1f);
+            panel.setScaleY(1f);
+            panel.setTranslationY(0f);
+            return;
+        }
         if (reducedMotion) {
             panel.animate().alpha(1f).scaleY(1f).translationY(0f)
                     .setDuration(Motion.REDUCED_MS)
                     .setInterpolator(DROP_INTERPOLATOR).start();
             return;
         }
-        panel.animate().alpha(1f).setDuration(120).setInterpolator(DROP_INTERPOLATOR).start();
+        panel.animate().alpha(1f).setDuration(95).setInterpolator(DROP_INTERPOLATOR).start();
         SpringAnimation sy = new SpringAnimation(panel, DynamicAnimation.SCALE_Y, 1f);
         SpringAnimation ty = new SpringAnimation(panel, DynamicAnimation.TRANSLATION_Y, 0f);
-        sy.setSpring(new SpringForce(1f).setStiffness(620f).setDampingRatio(0.86f));
-        ty.setSpring(new SpringForce(0f).setStiffness(620f).setDampingRatio(0.86f));
+        sy.setSpring(new SpringForce(1f).setStiffness(640f).setDampingRatio(0.88f));
+        ty.setSpring(new SpringForce(0f).setStiffness(640f).setDampingRatio(0.88f));
         sy.start();
         ty.start();
     }
 
     static View addSeparator(Context ctx, LinearLayout rows, float density) {
+        TvOsTheme.Palette p = TvOsTheme.resolve(ctx, Config.load(ctx));
         View line = new View(ctx);
-        line.setBackgroundColor(0x2CFFFFFF);
+        line.setBackgroundColor(p.dividerColor);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, (int) density));
         int m = (int) (2 * density), h = (int) (10 * density);
@@ -119,10 +138,14 @@ final class HomeMenus {
 
     static View addInputRow(LayoutInflater inflater, LinearLayout rows, PopupWindow popup,
                             int iconRes, String title, int state, Runnable action) {
+        Context ctx = inflater.getContext();
+        TvOsTheme.Palette p = TvOsTheme.resolve(ctx, Config.load(ctx));
         View row = inflater.inflate(R.layout.item_input, rows, false);
-        ((ImageView) row.findViewById(R.id.icon)).setImageResource(iconRes);
-        ((TextView) row.findViewById(R.id.title)).setText(title);
+        ImageView icon = row.findViewById(R.id.icon);
+        TextView titleView = row.findViewById(R.id.title);
         TextView status = row.findViewById(R.id.status);
+        icon.setImageResource(iconRes);
+        titleView.setText(title);
         View dot = row.findViewById(R.id.dot);
         if (state == android.media.tv.TvInputManager.INPUT_STATE_CONNECTED) {
             status.setText(R.string.connected);
@@ -134,6 +157,7 @@ final class HomeMenus {
             status.setVisibility(View.GONE);
             dot.setVisibility(View.GONE);
         }
+        AppleTvUi.applyPopupRowVisual(ctx, row, titleView, status, icon, p);
         row.setOnClickListener(v -> {
             popup.dismiss();
             action.run();
@@ -144,11 +168,15 @@ final class HomeMenus {
 
     static void addSettingsMenuRow(LayoutInflater inflater, LinearLayout rows, PopupWindow popup,
                                    int title, Runnable action) {
+        Context ctx = inflater.getContext();
+        TvOsTheme.Palette p = TvOsTheme.resolve(ctx, Config.load(ctx));
         View row = inflater.inflate(R.layout.item_input, rows, false);
         row.findViewById(R.id.icon).setVisibility(View.GONE);
         row.findViewById(R.id.dot).setVisibility(View.GONE);
         row.findViewById(R.id.status).setVisibility(View.GONE);
-        ((TextView) row.findViewById(R.id.title)).setText(title);
+        TextView titleView = row.findViewById(R.id.title);
+        titleView.setText(title);
+        AppleTvUi.applyPopupRowVisual(ctx, row, titleView, null, null, p);
         row.setOnClickListener(v -> {
             popup.dismiss();
             action.run();

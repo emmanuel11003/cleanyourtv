@@ -15,16 +15,24 @@ final class QrView extends View {
     private static final int DARK = 0xFF111318;
 
     private final Paint paint = new Paint();
+    private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.RectF borderRect = new android.graphics.RectF();
+    private final float radius;
+    private final float density;
     private final Path modulePath = new Path();
     private boolean[][] modules;
     private boolean pathDirty = true;
 
     QrView(Context context) {
         super(context);
+        density = context.getResources().getDisplayMetrics().density;
+        radius = 16f * density;
         paint.setColor(DARK);
         paint.setStyle(Paint.Style.FILL);
         paint.setAntiAlias(false);
-        float radius = 16f * context.getResources().getDisplayMetrics().density;
+        borderPaint.setStyle(Paint.Style.STROKE);
+        borderPaint.setStrokeWidth(Math.max(1f, density));
+        borderPaint.setColor(0);
         setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
@@ -32,6 +40,11 @@ final class QrView extends View {
             }
         });
         setClipToOutline(true);
+    }
+
+    void setBorderColor(int color) {
+        borderPaint.setColor(color);
+        invalidate();
     }
 
     boolean setText(String text) {
@@ -76,5 +89,10 @@ final class QrView extends View {
         if (modules == null) return;
         if (pathDirty) rebuildPath();
         canvas.drawPath(modulePath, paint);
+        if ((borderPaint.getColor() >>> 24) > 0) {
+            float half = borderPaint.getStrokeWidth() * 0.5f;
+            borderRect.set(half, half, getWidth() - half, getHeight() - half);
+            canvas.drawRoundRect(borderRect, radius, radius, borderPaint);
+        }
     }
 }

@@ -32,6 +32,7 @@ public final class WallpaperSyncActivity extends Activity {
     private QrView qrView;
     private TextView toggleBtn;
     private boolean animateTransitions;
+    private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
 
     private WallpaperSyncService service;
     private boolean bound;
@@ -68,7 +69,13 @@ public final class WallpaperSyncActivity extends Activity {
         super.onCreate(savedInstanceState);
         Config cfg = Config.load(this);
         animateTransitions = cfg.animations && !cfg.reducedMotion;
-        Motion.applyEnterTransition(this, animateTransitions);
+        if (animateTransitions) {
+            Motion.applyEnterTransition(this, true);
+        } else {
+            Motion.applyFadeTransition(this, cfg.animations);
+        }
+        getWindow().setFormat(android.graphics.PixelFormat.RGBA_8888);
+        getWindow().setBackgroundDrawable(null);
         View root = buildLayout(cfg);
         setContentView(root);
         try {
@@ -80,7 +87,11 @@ public final class WallpaperSyncActivity extends Activity {
     @Override
     public void finish() {
         super.finish();
-        Motion.applyExitTransition(this, animateTransitions);
+        if (animateTransitions) {
+            Motion.applyExitTransition(this, true);
+        } else {
+            Motion.applyFadeTransition(this, Config.load(this).animations);
+        }
     }
 
     @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
@@ -116,15 +127,15 @@ public final class WallpaperSyncActivity extends Activity {
     }
 
     private View buildLayout(Config cfg) {
-        boolean reduceTransparency = cfg != null && cfg.reduceTransparency;
+        palette = TvOsTheme.resolve(this, cfg);
+        AppleTvUi.invalidatePaletteCaches();
         float d = getResources().getDisplayMetrics().density;
         int padH = Math.round(64 * d);
         int padV = Math.round(36 * d);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
-        root.setBackgroundResource(reduceTransparency ? android.R.color.black : R.drawable.appletv_screen_bg);
-        if (reduceTransparency) root.setBackgroundColor(0xFF0E1015);
+        root.setBackground(AppleTvUi.screenBgDrawable(palette));
         root.setPadding(padH, padV, padH, padV);
         root.setGravity(Gravity.CENTER_VERTICAL);
         root.setClipChildren(false);
@@ -140,44 +151,45 @@ public final class WallpaperSyncActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText(R.string.wallpaper_sync_title);
-        title.setTextColor(0xFFE3E2E6);
+        title.setTextColor(palette.textPrimary);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f);
         left.addView(title);
 
         TextView sub = new TextView(this);
         sub.setText(R.string.wallpaper_sync_subtitle);
-        sub.setTextColor(0xFFC4C6D0);
+        sub.setTextColor(palette.textSecondary);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         sub.setPadding(0, Math.round(4 * d), 0, Math.round(16 * d));
         left.addView(sub);
 
         statusBadge = new TextView(this);
+        statusBadge.setTextColor(palette.textSecondary);
         statusBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         statusBadge.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         statusBadge.setPadding(0, 0, 0, Math.round(8 * d));
         left.addView(statusBadge);
 
         urlText = new TextView(this);
-        urlText.setTextColor(0xFFA8C7FA);
+        urlText.setTextColor(palette.accent);
         urlText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
         urlText.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
         urlText.setPadding(0, Math.round(4 * d), 0, Math.round(6 * d));
         left.addView(urlText);
 
         pinText = new TextView(this);
-        pinText.setTextColor(0xFFE3E2E6);
+        pinText.setTextColor(palette.textPrimary);
         pinText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
         pinText.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
         pinText.setPadding(0, 0, 0, Math.round(14 * d));
         left.addView(pinText);
 
         homeStatus = new TextView(this);
-        homeStatus.setTextColor(0xFFC4C6D0);
+        homeStatus.setTextColor(palette.textSecondary);
         homeStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         left.addView(homeStatus);
 
         ssStatus = new TextView(this);
-        ssStatus.setTextColor(0xFFC4C6D0);
+        ssStatus.setTextColor(palette.textSecondary);
         ssStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         ssStatus.setPadding(0, Math.round(4 * d), 0, Math.round(18 * d));
         left.addView(ssStatus);
@@ -188,7 +200,7 @@ public final class WallpaperSyncActivity extends Activity {
         row1.setClipToPadding(false);
         left.addView(row1);
 
-        toggleBtn = makeActionBtn(d, getString(R.string.sync_stop), reduceTransparency, v -> {
+        toggleBtn = makeActionBtn(d, getString(R.string.sync_stop), palette, v -> {
             if (service == null) return;
             if (service.isRunning()) {
                 service.stopServer();
@@ -201,15 +213,15 @@ public final class WallpaperSyncActivity extends Activity {
             }
             refreshUi();
         });
-        row1.addView(toggleBtn, btnLp(d, 156, true));
+        row1.addView(toggleBtn, btnLp(d, 176, true));
 
-        TextView pinBtn = makeActionBtn(d, getString(R.string.sync_new_pin), reduceTransparency, v -> {
+        TextView pinBtn = makeActionBtn(d, getString(R.string.sync_new_pin), palette, v -> {
             if (service != null) {
                 service.rotatePin();
                 refreshUi();
             }
         });
-        row1.addView(pinBtn, btnLp(d, 188, false));
+        row1.addView(pinBtn, btnLp(d, 176, false));
 
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
@@ -220,20 +232,21 @@ public final class WallpaperSyncActivity extends Activity {
         r2Lp.topMargin = Math.round(10 * d);
         left.addView(row2, r2Lp);
 
-        row2.addView(makeActionBtn(d, getString(R.string.sync_clear_home), reduceTransparency, v -> {
+        row2.addView(makeActionBtn(d, getString(R.string.sync_clear_home), palette, v -> {
             WallpaperSyncService.directClear(this, "home");
             Toast.makeText(this, R.string.sync_cleared, Toast.LENGTH_SHORT).show();
             refreshUi();
-        }), btnLp(d, 156, true));
+        }), btnLp(d, 176, true));
 
-        row2.addView(makeActionBtn(d, getString(R.string.sync_clear_ss), reduceTransparency, v -> {
+        row2.addView(makeActionBtn(d, getString(R.string.sync_clear_ss), palette, v -> {
             WallpaperSyncService.directClear(this, "screensaver");
             Toast.makeText(this, R.string.sync_cleared, Toast.LENGTH_SHORT).show();
             refreshUi();
-        }), btnLp(d, 188, false));
+        }), btnLp(d, 176, false));
 
         int qrSide = Math.round(240 * d);
         qrView = new QrView(this);
+        qrView.setBorderColor(palette.light ? palette.panelBorder : 0);
         LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(qrSide, qrSide);
         qrLp.gravity = Gravity.CENTER;
         root.addView(qrView, qrLp);
@@ -242,12 +255,12 @@ public final class WallpaperSyncActivity extends Activity {
         return root;
     }
 
-    private TextView makeActionBtn(float d, String text, boolean reduceTransparency, View.OnClickListener listener) {
+    private TextView makeActionBtn(float d, String text, TvOsTheme.Palette palette, View.OnClickListener listener) {
         TextView b = new TextView(this);
         b.setText(text);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        b.setTextColor(getColorStateList(AppleTvUi.tileTextColorRes(reduceTransparency)));
-        b.setBackgroundResource(AppleTvUi.tileBgRes(reduceTransparency));
+        b.setTextColor(AppleTvUi.tileTextColors(palette));
+        b.setBackground(AppleTvUi.tileDrawable(this, palette));
         b.setGravity(Gravity.CENTER);
         b.setFocusable(true);
         b.setClickable(true);
@@ -273,19 +286,19 @@ public final class WallpaperSyncActivity extends Activity {
         if (running && ip != null) {
             String url = "http://" + ip + ":" + port;
             statusBadge.setText(R.string.sync_running);
-            statusBadge.setTextColor(0xFF81C995);
+            statusBadge.setTextColor(palette.statusOk);
             urlText.setText(url);
             qrView.setText(url);
             qrView.setVisibility(View.VISIBLE);
         } else if (running) {
             statusBadge.setText(R.string.sync_no_network);
-            statusBadge.setTextColor(0xFFF28B82);
+            statusBadge.setTextColor(palette.statusErr);
             urlText.setText("http://<tv-ip>:" + port);
             qrView.setVisibility(View.INVISIBLE);
         } else {
             String err = service != null ? service.getLastError() : null;
             statusBadge.setText(err != null ? err : getString(R.string.sync_stopped));
-            statusBadge.setTextColor(0xFFF28B82);
+            statusBadge.setTextColor(palette.statusErr);
             urlText.setText("—");
             qrView.setVisibility(View.INVISIBLE);
         }
@@ -304,6 +317,5 @@ public final class WallpaperSyncActivity extends Activity {
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         super.onBackPressed();
-        Motion.applyFadeTransition(this, animateTransitions);
     }
 }

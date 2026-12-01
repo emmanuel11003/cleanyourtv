@@ -48,6 +48,8 @@ final class Config {
     static final String DOCK_OPACITY_KEY = "dock_opacity";
     static final String CLOCK_FORMAT_KEY = "clock_format";
     static final String REDUCE_TRANSPARENCY_KEY = "reduce_transparency";
+    static final String APPEARANCE_KEY = "appearance";
+    static final String HOME_SIZE_KEY = "home_size_preset";
     static final String SHOW_NOW_PLAYING_HOME_KEY = "show_now_playing_home";
     static final String SHOW_NOW_PLAYING_QS_KEY = "show_now_playing_quick_settings";
     static final String STARTUP_DEST_KEY = "startup_destination";
@@ -297,6 +299,10 @@ final class Config {
     final boolean dockBandAll;
     /** Accessibility: replace translucent frosted surfaces with high-contrast opaque dark panels. */
     final boolean reduceTransparency;
+    /** tvOS 27 appearance mode: "dark", "light", or "auto" (local day/night). */
+    final String appearance;
+    /** Home screen sizing preset: "default" (6 cols), "large" (5 cols), "custom" (4-7), or "" (unset/upgrade). */
+    final String homeSizePreset;
     /** Video and Audio -> Now Playing: show Now Playing pill on Home (independent of Quick Settings). */
     final boolean showNowPlayingHome;
     /** Video and Audio -> Now Playing: show Now Playing controls in Quick Settings (independent of Home). */
@@ -319,8 +325,8 @@ final class Config {
                    boolean handleViewInputs, boolean tileMenu, boolean dockEvenPadding, boolean dockBand, boolean cinematicDots, boolean cinematicWhiteFocus, boolean wifiStatusColor, int cinematicScrim, int cinematicArt,
                    Map<String, Set<String>> wallpaperMoods, boolean gamepadPassthrough, boolean consumeVolumeKeys, boolean volumePausesFilter, boolean homeIgnoreChannelKeys, boolean powerOnHome, boolean homeLongPressHome, boolean wifiStatusWarnings, List<String> topBarApps, boolean showGreeting, boolean headerWhite, boolean clockWallpaper, int clockWallpaperDim, boolean clockGlow, String glassStyle, boolean singleRow, boolean dockBandAll, boolean lunarDate, int lunarUtcOffset, boolean dateBelowClock, boolean vpnPill, String locale, boolean powerOnHomeAlways, boolean inputsConnectedOnly, boolean inputsCecStateOnly,
                    int openOnStartNetworkWait, boolean openOnStartOnWake, boolean iconOnlyVpn, String clockFormat, boolean backOpensClock, boolean glowSnap, float animationScale,
-                   boolean settingsKeyClearTask, boolean reduceTransparency, boolean showNowPlayingHome,
-                   boolean showNowPlayingQuickSettings, String startupDestination) {
+                   boolean settingsKeyClearTask, boolean reduceTransparency, String appearance, String homeSizePreset,
+                   boolean showNowPlayingHome, boolean showNowPlayingQuickSettings, String startupDestination) {
         this.handleViewInputs = handleViewInputs;
         this.tileMenu = tileMenu;
         this.inputKeycodes = inputKeycodes;
@@ -442,6 +448,8 @@ final class Config {
         this.wallpaperCaptions = wallpaperCaptions;
         this.glassStyle = glassStyle(glassStyle);
         this.reduceTransparency = reduceTransparency;
+        this.appearance = TvOsTheme.normalizeAppearance(appearance);
+        this.homeSizePreset = TvOsTheme.normalizeHomeSize(homeSizePreset);
         this.showNowPlayingHome = showNowPlayingHome;
         this.showNowPlayingQuickSettings = showNowPlayingQuickSettings;
         this.startupDestination = startupDestination != null ? startupDestination : "";
@@ -645,6 +653,7 @@ final class Config {
         String glassStyle = res.getString(R.string.glass_style);
         boolean singleRow = res.getBoolean(R.bool.single_row);
         boolean dockBandAll = res.getBoolean(R.bool.dock_band_all);
+        String appearance = TvOsTheme.APPEARANCE_DARK;
         boolean applied = false;
 
         File dir = dir(ctx);
@@ -769,6 +778,7 @@ final class Config {
             dockBandAll = bool(json, "dock_band_all", dockBandAll);
             glowStyle = string(json, "glow_style", glowStyle);
             glassStyle = string(json, "glass_style", glassStyle);
+            appearance = TvOsTheme.normalizeAppearance(string(json, APPEARANCE_KEY, appearance));
         }
         // A top-bar app is moved there, not copied: it leaves the grid.
         for (String pkg : topBarApps) if (!hidden.contains(pkg)) hidden.add(pkg);
@@ -783,8 +793,16 @@ final class Config {
         SharedPreferences choices = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE);
         // Unmounted storage looks like a theme reset; compare only once the file is readable.
         if (mounted) syncThemeChoices(choices, dir, file);
-        int chosenColumns = choices.getInt("columns", columns);
-        if (chosenColumns >= 4 && chosenColumns <= 7) columns = chosenColumns;
+        String homeSizePreset = TvOsTheme.normalizeHomeSize(choices.getString(HOME_SIZE_KEY, ""));
+        if (choices.contains("columns")) {
+            int chosenColumns = choices.getInt("columns", columns);
+            if (chosenColumns >= 4 && chosenColumns <= 7) columns = chosenColumns;
+        } else if (TvOsTheme.SIZE_DEFAULT.equals(homeSizePreset) || TvOsTheme.SIZE_LARGE.equals(homeSizePreset)) {
+            columns = TvOsTheme.columnsForPreset(homeSizePreset, columns);
+        }
+        if (choices.contains(APPEARANCE_KEY)) {
+            appearance = TvOsTheme.normalizeAppearance(choices.getString(APPEARANCE_KEY, appearance));
+        }
         int chosenRows = choices.getInt(ROWS_BELOW_DOCK_KEY, rowsBelow);
         if (chosenRows >= 0 && chosenRows <= 3) rowsBelow = chosenRows;
         animations = choices.getBoolean("animations", animations);
@@ -915,8 +933,8 @@ final class Config {
                 internal.delete();
             }
         }
-        // A theme can also switch the wallpaper off while the file is still there.
-        boolean wallpaperEnabled = json != null && bool(json, "wallpaper", false);
+        // Built-in default wallpaper is enabled unless a theme sets "wallpaper": false or the user picks "none".
+        boolean wallpaperEnabled = json == null || bool(json, "wallpaper", true);
         if (!wallpaperEnabled) wallpaper = null;
         int rotationMinutes = json == null ? 0 : integer(json, "wallpaper_rotation_minutes", 0, 0, 1440);
         int wallpaperDim = json == null ? 0 : integer(json, "wallpaper_dim", 0, 0, 90);
@@ -970,7 +988,7 @@ final class Config {
                 Math.max(0, Math.min(90, clockWallpaperDim)), clockGlow, glassStyle, singleRow && dockRow, dockBandAll, lunar, lunarOffset,
                 dateBelowClock, vpnPill, locale, powerOnHomeAlways, inputsConnectedOnly, inputsCecStateOnly,
                 Math.max(0, Math.min(600, openOnStartNetworkWait)), openOnStartOnWake, iconOnlyVpn, clockFormat, backOpensClock, glowSnap, animationScale,
-                settingsKeyClearTask, reduceTransparency, showNowPlayingHome, showNowPlayingQuickSettings, startupDest);
+                settingsKeyClearTask, reduceTransparency, appearance, homeSizePreset, showNowPlayingHome, showNowPlayingQuickSettings, startupDest);
     }
 
     /**
@@ -1003,7 +1021,7 @@ final class Config {
         return races;
     }
 
-    private static final String[] ON_TV_CHOICE_KEYS = {
+    static final String[] ON_TV_CHOICE_KEYS = {
             "columns", ROWS_BELOW_DOCK_KEY, "animations", "advanced_effects",
             WALLPAPER_CHOICE_KEY, SCREENSAVER_WALLPAPER_KEY, SCREENSAVER_STYLE_KEY, SCREENSAVER_BG_KEY,
             "screensaver_enabled", "show_stats", "show_inputs_pill",
@@ -1016,7 +1034,7 @@ final class Config {
             "wallpaper_dim", "clock_wallpaper_dim", "wallpaper_true_color", "wallpaper_captions", "sky_intensity",
             "show_greeting", "date_below_clock", "header_white", "clock_glow", "back_opens_clock",
             "home_idle_clock_minutes", "reduced_motion", "focus_overshoot", "always_show_names",
-            REDUCE_TRANSPARENCY_KEY, SHOW_NOW_PLAYING_HOME_KEY, SHOW_NOW_PLAYING_QS_KEY,
+            REDUCE_TRANSPARENCY_KEY, APPEARANCE_KEY, HOME_SIZE_KEY, SHOW_NOW_PLAYING_HOME_KEY, SHOW_NOW_PLAYING_QS_KEY,
             "reorder_button", "launcher_settings_button", "top_menu", "show_home_settings_shortcut",
             "tile_menu", "uniform_tiles", "module_cards", "inputs_connected_only", "inputs_cec_state_only",
             "wifi_status_color", "wifi_status_warnings", "vpn_pill", "icon_only_buttons", "icon_only_inputs", "icon_only_vpn"

@@ -115,6 +115,7 @@ final class ModuleCardController {
         keep.setOnKeyListener(keys);
         show.setOnKeyListener(keys);
         cardPrompt = dialog;
+        dialog.setOnShowListener(d -> Motion.animateModalOpen(null, panel, host.animations, host.reducedMotion));
         dialog.show();
         keep.requestFocus();
     }

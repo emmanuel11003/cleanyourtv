@@ -327,6 +327,7 @@ public final class WallpaperSyncService extends Service {
         long rev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
         ed.putLong(Config.SETTINGS_REVISION_KEY, rev).apply();
         Config.invalidateCache();
+        WallpaperCache.clear();
         notifyLauncher(ctx);
         return true;
     }
@@ -350,6 +351,7 @@ public final class WallpaperSyncService extends Service {
         long rev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
         ed.putLong(Config.SETTINGS_REVISION_KEY, rev).apply();
         Config.invalidateCache();
+        WallpaperCache.clear();
         notifyLauncher(ctx);
         return true;
     }
