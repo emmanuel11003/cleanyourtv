@@ -4,6 +4,8 @@ This is Emmanuel J Joseph’s fork of [Gathin’s CleanYourTV](https://github.co
 
 This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Android manifest](launcher/app/src/main/AndroidManifest.xml) declares the `INTERNET` permission solely for the on-demand [wallpaper transfer service](launcher/app/src/main/java/com/gathin/tvhome/WallpaperSyncService.java).
 
+> **Download:** [tvhome-v8.2-release.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.2/tvhome-v8.2-release.apk) ([v8.2 Release Notes](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.2))
+
 ## What changes on the Haier remote
 
 | Control | Behaviour on the documented setup |
