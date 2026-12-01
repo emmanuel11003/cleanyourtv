@@ -154,6 +154,10 @@ public final class LauncherSettingsActivity extends Activity {
     private static final long PREVIEW_DWELL_MS = 65L;
     private boolean firstResume = true;
     private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
+    private int appliedBackdropPaletteId = -1;
+    private String cachedVersionShort;
+    private android.graphics.drawable.Drawable.ConstantState chevronIconState;
+    private android.graphics.drawable.Drawable.ConstantState checkIconState;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable appearanceBoundaryCheck = this::checkAppearanceBoundary;
 
@@ -317,7 +321,10 @@ public final class LauncherSettingsActivity extends Activity {
 
     @Override
     protected void onStop() {
-        if (rightPane != null) rightPane.animate().cancel();
+        if (rightPane != null) {
+            rightPane.animate().cancel();
+            rightPane.setLayerType(View.LAYER_TYPE_NONE, null);
+        }
         if (leftPane != null) leftPane.animate().cancel();
         if (settingsScroll != null && pendingScrollRestore != null) {
             settingsScroll.removeCallbacks(pendingScrollRestore);
@@ -332,7 +339,10 @@ public final class LauncherSettingsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (rightPane != null) rightPane.animate().cancel();
+        if (rightPane != null) {
+            rightPane.animate().cancel();
+            rightPane.setLayerType(View.LAYER_TYPE_NONE, null);
+        }
         if (leftPane != null) leftPane.animate().cancel();
         handler.removeCallbacksAndMessages(null);
         releaseWallpaperPreviewBitmap();
@@ -361,7 +371,10 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private void applyRootBackdrop() {
-        palette = TvOsTheme.resolve(this, config);
+        TvOsTheme.Palette next = TvOsTheme.resolve(this, config);
+        if (next.id == appliedBackdropPaletteId && palette.id == next.id) return;
+        palette = next;
+        appliedBackdropPaletteId = next.id;
         AppleTvUi.invalidatePaletteCaches();
         if (settingsRoot != null) {
             settingsRoot.setBackground(AppleTvUi.screenBgDrawable(palette));
@@ -775,7 +788,8 @@ public final class LauncherSettingsActivity extends Activity {
                 getString(R.string.set_reduce_transparency_desc), () -> pushScreen(SCR_ACCESSIBILITY));
         addNavRow("sys_language", "Language (Android Settings)", Locale.getDefault().getDisplayName(),
                 "Opens Android language preferences.", () -> launchAndroidSettings(Settings.ACTION_LOCALE_SETTINGS));
-        addNavRow("sec_about", getString(R.string.sec_about), TvOsTheme.versionShort(this),
+        if (cachedVersionShort == null) cachedVersionShort = TvOsTheme.versionShort(this);
+        addNavRow("sec_about", getString(R.string.sec_about), cachedVersionShort,
                 "Launcher version and TV hardware details.", () -> pushScreen(SCR_ABOUT));
     }
 
@@ -1905,8 +1919,8 @@ public final class LauncherSettingsActivity extends Activity {
         tv.setTextColor(palette.textMuted);
         tv.setFocusable(false);
         tv.setClickable(false);
-        tv.setPaddingRelative(AppleTvUi.dp(this, 6), AppleTvUi.dp(this, renderedRows.isEmpty() ? 2 : 10),
-                AppleTvUi.dp(this, 6), AppleTvUi.dp(this, 4));
+        tv.setPaddingRelative(AppleTvUi.dp(this, 16), AppleTvUi.dp(this, renderedRows.isEmpty() ? 2 : 10),
+                AppleTvUi.dp(this, 16), AppleTvUi.dp(this, 4));
         settingsRows.addView(tv);
     }
 
@@ -1921,6 +1935,7 @@ public final class LauncherSettingsActivity extends Activity {
         row.addView(valueView);
 
         View indicator = new View(this);
+        indicator.setDuplicateParentStateEnabled(true);
         int w = AppleTvUi.dp(this, 22);
         int h = AppleTvUi.dp(this, 12);
         LinearLayout.LayoutParams indLp = new LinearLayout.LayoutParams(w, h);
@@ -1992,7 +2007,7 @@ public final class LauncherSettingsActivity extends Activity {
         ImageView trailing = null;
         if (kind == RowKind.CHEVRON || kind == RowKind.CHECKED) {
             trailing = new ImageView(this);
-            trailing.setImageResource(kind == RowKind.CHECKED ? R.drawable.ic_check : R.drawable.ic_chevron_right);
+            trailing.setImageDrawable(obtainTrailingIcon(kind == RowKind.CHECKED));
             trailing.setDuplicateParentStateEnabled(true);
             int sz = AppleTvUi.dp(this, 16);
             LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(sz, sz);
@@ -2033,6 +2048,21 @@ public final class LauncherSettingsActivity extends Activity {
         settingsRows.addView(row);
         renderedRows.add(row);
         return row;
+    }
+
+    private android.graphics.drawable.Drawable obtainTrailingIcon(boolean checked) {
+        android.graphics.drawable.Drawable.ConstantState state = checked ? checkIconState : chevronIconState;
+        if (state != null) return state.newDrawable(getResources());
+        android.graphics.drawable.Drawable loaded = getDrawable(checked ? R.drawable.ic_check : R.drawable.ic_chevron_right);
+        if (loaded != null) {
+            android.graphics.drawable.Drawable.ConstantState cs = loaded.getConstantState();
+            if (cs != null) {
+                if (checked) checkIconState = cs;
+                else chevronIconState = cs;
+                return cs.newDrawable(getResources());
+            }
+        }
+        return loaded;
     }
 
     private LinearLayout makeBaseRowLayout(String key) {

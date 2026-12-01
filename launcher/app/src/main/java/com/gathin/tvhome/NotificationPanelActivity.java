@@ -58,8 +58,23 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
 
     private PackageManager pm;
     private float density;
-    private final Map<String, Drawable> iconCache = new HashMap<>();
-    private final Map<String, CharSequence> labelCache = new HashMap<>();
+    private static final android.util.LruCache<String, Drawable> ICON_CACHE = new android.util.LruCache<>(32);
+    private static final Map<String, CharSequence> LABEL_CACHE = new HashMap<>(32);
+    private static Typeface sansLightCache;
+
+    static void clearCache() {
+        synchronized (ICON_CACHE) {
+            ICON_CACHE.evictAll();
+        }
+        synchronized (LABEL_CACHE) {
+            LABEL_CACHE.clear();
+        }
+    }
+
+    private static Typeface sansLight() {
+        if (sansLightCache == null) sansLightCache = Typeface.create("sans-serif-light", Typeface.NORMAL);
+        return sansLightCache;
+    }
 
     @Override
     protected void attachBaseContext(Context base) {
@@ -175,8 +190,8 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         LinearLayout header = new LinearLayout(this);
         LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        headerLp.setMarginStart(dp(4));
-        headerLp.setMarginEnd(dp(4));
+        headerLp.setMarginStart(dp(6));
+        headerLp.setMarginEnd(dp(6));
         header.setLayoutParams(headerLp);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setClipChildren(false);
@@ -187,7 +202,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         date.setTextColor(palette.accent);
         date.setLetterSpacing(0.08f);
-        date.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        date.setTypeface(AppleTvUi.sansRegular());
         date.setSingleLine(true);
         date.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(date, new LinearLayout.LayoutParams(
@@ -206,7 +221,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         clearAllBtn.setText("Clear all");
         clearAllBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         clearAllBtn.setTextColor(AppleTvUi.tileTextColors(palette));
-        clearAllBtn.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        clearAllBtn.setTypeface(AppleTvUi.sansRegular());
         clearAllBtn.setBackground(AppleTvUi.tileDrawable(this, palette));
         clearAllBtn.setPaddingRelative(dp(12), dp(6), dp(12), dp(6));
         clearAllBtn.setFocusable(true);
@@ -227,7 +242,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         title.setText(R.string.tile_notifications);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
         title.setTextColor(palette.textPrimary);
-        title.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        title.setTypeface(sansLight());
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         RelativeLayout.LayoutParams tLp = new RelativeLayout.LayoutParams(
@@ -274,7 +289,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         head.setText("Notification access is off");
         head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         head.setTextColor(AppleTvUi.tileTextColors(palette));
-        head.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        head.setTypeface(AppleTvUi.sansRegular());
         head.setDuplicateParentStateEnabled(true);
         card.addView(head);
 
@@ -327,14 +342,16 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         footer.setText("Notification Center");
         footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         footer.setTextColor(palette.textMuted);
-        footer.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        footer.setTypeface(AppleTvUi.sansRegular());
         return footer;
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        ensureNotificationAccess();
+        if (!GuardRevival.isConnected()) {
+            LauncherExecutors.io().execute(this::ensureNotificationAccess);
+        }
         GuardRevival.registerCallback(this);
         refreshUi();
     }
@@ -371,8 +388,6 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
     protected void onDestroy() {
         Motion.cancelDrawer(scrimBackdrop, panel, drawerAnimToken);
         super.onDestroy();
-        iconCache.clear();
-        labelCache.clear();
     }
 
     @Override
@@ -491,7 +506,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         iconLp.setMarginEnd(dp(10));
         iconView.setLayoutParams(iconLp);
         iconView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        iconView.setImageDrawable(loadIcon(item.packageName));
+        bindAppIconAsync(iconView, item.packageName);
         row.addView(iconView);
 
         LinearLayout textCol = new LinearLayout(this);
@@ -512,8 +527,13 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         String resolvedTitle = item.title != null ? item.title.toString().trim() : "";
         if (resolvedTitle.isEmpty()) {
-            CharSequence appLabel = loadLabel(item.packageName);
-            resolvedTitle = appLabel != null ? appLabel.toString().trim() : "";
+            CharSequence cachedLabel = getCachedLabel(item.packageName);
+            if (cachedLabel != null) {
+                resolvedTitle = cachedLabel.toString().trim();
+            } else {
+                resolvedTitle = item.packageName != null ? item.packageName : "";
+                bindAppLabelAsync(titleView, item.packageName);
+            }
         }
         if (resolvedTitle.isEmpty()) {
             resolvedTitle = item.packageName != null ? item.packageName : "";
@@ -566,29 +586,76 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         return row;
     }
 
-    private Drawable loadIcon(String pkg) {
-        Drawable cached = iconCache.get(pkg);
-        if (cached != null) return cached;
-        try {
-            Drawable icon = pm.getApplicationIcon(pkg);
-            iconCache.put(pkg, icon);
-            return icon;
-        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
-            return getDrawable(R.drawable.ic_notifications);
+    private void bindAppIconAsync(ImageView target, String pkg) {
+        if (pkg == null || pkg.isEmpty()) {
+            target.setImageResource(R.drawable.ic_notifications);
+            return;
+        }
+        Drawable cached;
+        synchronized (ICON_CACHE) {
+            cached = ICON_CACHE.get(pkg);
+        }
+        if (cached != null) {
+            Drawable.ConstantState cs = cached.getConstantState();
+            target.setImageDrawable(cs != null ? cs.newDrawable(getResources()) : cached);
+            return;
+        }
+        target.setImageResource(R.drawable.ic_notifications);
+        final PackageManager localPm = pm;
+        LauncherExecutors.io().execute(() -> {
+            Drawable loaded;
+            try {
+                loaded = localPm.getApplicationIcon(pkg);
+            } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+                loaded = null;
+            }
+            if (loaded != null) {
+                synchronized (ICON_CACHE) {
+                    ICON_CACHE.put(pkg, loaded);
+                }
+                final Drawable finalIcon = loaded;
+                LauncherExecutors.main().post(() -> {
+                    if (!isFinishing() && !isDestroyed() && target.isAttachedToWindow()) {
+                        Drawable.ConstantState cs = finalIcon.getConstantState();
+                        target.setImageDrawable(cs != null ? cs.newDrawable(getResources()) : finalIcon);
+                    }
+                });
+            }
+        });
+    }
+
+    private static CharSequence getCachedLabel(String pkg) {
+        if (pkg == null) return null;
+        synchronized (LABEL_CACHE) {
+            return LABEL_CACHE.get(pkg);
         }
     }
 
-    private CharSequence loadLabel(String pkg) {
-        CharSequence cached = labelCache.get(pkg);
-        if (cached != null) return cached;
-        try {
-            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
-            CharSequence label = pm.getApplicationLabel(ai);
-            labelCache.put(pkg, label);
-            return label;
-        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
-            return pkg;
-        }
+    private void bindAppLabelAsync(TextView target, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        final PackageManager localPm = pm;
+        LauncherExecutors.io().execute(() -> {
+            CharSequence label = pkg;
+            try {
+                ApplicationInfo ai = localPm.getApplicationInfo(pkg, 0);
+                CharSequence resolved = localPm.getApplicationLabel(ai);
+                if (resolved != null && !resolved.toString().trim().isEmpty()) {
+                    label = resolved.toString().trim();
+                }
+            } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+            }
+            synchronized (LABEL_CACHE) {
+                LABEL_CACHE.put(pkg, label);
+            }
+            final String text = label.toString().trim();
+            if (!text.isEmpty()) {
+                LauncherExecutors.main().post(() -> {
+                    if (!isFinishing() && !isDestroyed() && target.isAttachedToWindow()) {
+                        target.setText(text);
+                    }
+                });
+            }
+        });
     }
 
     private void launchNotification(GuardRevival.Item item) {

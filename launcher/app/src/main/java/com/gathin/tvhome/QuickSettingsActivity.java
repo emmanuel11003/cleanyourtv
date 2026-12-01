@@ -366,6 +366,7 @@ public final class QuickSettingsActivity extends Activity {
             row.addView(state, sLp);
 
             View pill = new View(this);
+            pill.setDuplicateParentStateEnabled(true);
             LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(dp(18), dp(10));
             pLp.setMarginStart(dp(8));
             pill.setBackground(AppleTvUi.switchTrackDrawable(this, palette, visible[0]));

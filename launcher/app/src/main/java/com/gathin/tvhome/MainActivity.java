@@ -494,6 +494,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return;
             // In the background this only marks the tiles stale; onResume rebuilds them once.
             AppAdapter.clearArtCache();
+            SpotlightDialog.clearCache();
+            NotificationPanelActivity.clearCache();
             if (!tileRefresh.onPackagesChanged()) return;
             reloadApps(false);
             if (appLibrary != null) appLibrary.refresh();
@@ -1681,7 +1683,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private boolean packagesChangedSinceRebuild() {
         ChangedPackages changed = getPackageManager().getChangedPackages(packageSequence);
         boolean dirty = changed != null && !changed.getPackageNames().isEmpty();
-        if (dirty) AppAdapter.clearArtCache();
+        if (dirty) {
+            AppAdapter.clearArtCache();
+            SpotlightDialog.clearCache();
+            NotificationPanelActivity.clearCache();
+        }
         return dirty;
     }
 
@@ -1862,6 +1868,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // process in the foreground; never blank the screen the owner is looking at.
         if (!MemoryTrimPolicy.shouldRelease(level, started)) return;
         AppAdapter.clearArtCache();
+        SpotlightDialog.clearCache();
+        NotificationPanelActivity.clearCache();
+        AppleTvUi.clearDrawableCaches();
         adapter.clear();
         // Detach the adapter too: with Home stopped no layout pass runs, so the tile views (and the bitmaps
         // they hold) would stay attached until Home comes back. setAdapter(null) recycles them now.
@@ -4661,32 +4670,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void showRenameAppDialog(String pkg, String currentLabel) {
-        final android.widget.EditText input = new android.widget.EditText(this);
-        input.setSingleLine(true);
-        input.setHint(R.string.tile_rename_hint);
-        input.setText(currentLabel);
-        input.setSelection(currentLabel.length());
-        int pad = Math.round(18 * density);
-        FrameLayout box = new FrameLayout(this);
-        box.setPadding(pad, pad / 2, pad, pad / 2);
-        box.addView(input);
-        new android.app.AlertDialog.Builder(this)
-                .setTitle(R.string.tile_rename)
-                .setView(box)
-                .setPositiveButton(android.R.string.ok, (d, w) -> {
-                    String next = input.getText() == null ? "" : input.getText().toString().trim();
+        AppleTvUi.showInputDialog(this,
+                getString(R.string.tile_rename),
+                getString(R.string.tile_rename_hint),
+                currentLabel,
+                getString(android.R.string.ok),
+                getString(R.string.tile_rename_reset),
+                cfg != null && cfg.reduceTransparency,
+                animations,
+                reducedMotion,
+                next -> {
                     if (AppCustomizations.setCustomLabel(this, pkg, next)) {
                         settingsRevision = settingsRevision();
                         recreate();
                     }
-                })
-                .setNeutralButton(R.string.tile_rename_reset, (d, w) -> {
+                },
+                () -> {
                     if (AppCustomizations.setCustomLabel(this, pkg, "")) {
                         settingsRevision = settingsRevision();
                         recreate();
                     }
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                });
     }
 }

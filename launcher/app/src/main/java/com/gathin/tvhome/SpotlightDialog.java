@@ -2,10 +2,10 @@ package com.gathin.tvhome;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ChangedPackages;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.tv.TvInputInfo;
@@ -18,6 +18,7 @@ import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
+import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -54,11 +55,58 @@ final class SpotlightDialog {
     static final int CAT_INPUTS = 2;
     static final int CAT_ACTIONS = 3;
 
-    static final class Item {
-        final int category;
+    private static final int MAX_RESULTS = 16;
+    private static final Object CATALOG_LOCK = new Object();
+    private static List<AppMeta> cachedApps;
+    private static List<InputMeta> cachedInputs;
+    private static int cachedPkgSeq;
+    private static int cachedCustomHash;
+    private static final LruCache<String, Drawable> ICON_CACHE = new LruCache<>(48);
+
+    static void clearCache() {
+        synchronized (CATALOG_LOCK) {
+            cachedApps = null;
+            cachedInputs = null;
+            cachedPkgSeq = 0;
+            cachedCustomHash = 0;
+        }
+        ICON_CACHE.evictAll();
+    }
+
+    private static final class AppMeta {
         final String title;
         final String subtitle;
         final String keywords;
+        final String packageName;
+        final boolean leanback;
+
+        AppMeta(String title, String subtitle, String keywords, String packageName, boolean leanback) {
+            this.title = title;
+            this.subtitle = subtitle;
+            this.keywords = keywords;
+            this.packageName = packageName;
+            this.leanback = leanback;
+        }
+    }
+
+    private static final class InputMeta {
+        final String name;
+        final String id;
+
+        InputMeta(String name, String id) {
+            this.name = name;
+            this.id = id;
+        }
+    }
+
+    static final class Item {
+        final int category;
+        final String title;
+        final String titleLower;
+        final String subtitle;
+        final String subtitleLower;
+        final String keywords;
+        final String keywordsLower;
         final String packageName;
         final Drawable icon;
         final int iconRes;
@@ -68,9 +116,12 @@ final class SpotlightDialog {
         Item(int category, String title, String subtitle, String keywords, String packageName,
              Drawable icon, int iconRes, long lastUsedMs, Runnable action) {
             this.category = category;
-            this.title = title;
-            this.subtitle = subtitle;
+            this.title = title == null ? "" : title;
+            this.titleLower = this.title.toLowerCase(Locale.ROOT);
+            this.subtitle = subtitle == null ? "" : subtitle;
+            this.subtitleLower = this.subtitle.toLowerCase(Locale.ROOT);
             this.keywords = keywords == null ? "" : keywords;
+            this.keywordsLower = this.keywords.toLowerCase(Locale.ROOT);
             this.packageName = packageName;
             this.icon = icon;
             this.iconRes = iconRes;
@@ -79,9 +130,29 @@ final class SpotlightDialog {
         }
     }
 
+    private static final class RowHolder {
+        final LinearLayout row;
+        final ImageView iconView;
+        final TextView title;
+        final TextView sub;
+        final TextView hint;
+        Item boundItem;
+        boolean isFirst;
+
+        RowHolder(LinearLayout row, ImageView iconView, TextView title, TextView sub, TextView hint) {
+            this.row = row;
+            this.iconView = iconView;
+            this.title = title;
+            this.sub = sub;
+            this.hint = hint;
+        }
+    }
+
     private final MainActivity host;
     private final float density;
     private final List<Item> catalog = new ArrayList<>();
+    private final List<RowHolder> rowPool = new ArrayList<>();
+    private int visibleResultCount;
     private final FrameLayout scrim;
     private final View scrimBackdrop;
     private final LinearLayout panel;
@@ -326,9 +397,9 @@ final class SpotlightDialog {
             }
         });
         input.setOnEditorActionListener((v, actionId, event) -> {
-            if (resultsBox.getChildCount() > 0) {
+            if (visibleResultCount > 0 && !rowPool.isEmpty()) {
                 hideIme();
-                resultsBox.getChildAt(0).performClick();
+                rowPool.get(0).row.performClick();
                 return true;
             }
             return false;
@@ -336,8 +407,8 @@ final class SpotlightDialog {
         input.setOnKeyListener((v, keyCode, event) -> {
             if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                 hideIme();
-                if (resultsBox.getChildCount() > 0) {
-                    resultsBox.getChildAt(0).requestFocus();
+                if (visibleResultCount > 0 && !rowPool.isEmpty()) {
+                    rowPool.get(0).row.requestFocus();
                 } else {
                     filterChips[activeCategory].requestFocus();
                 }
@@ -422,11 +493,23 @@ final class SpotlightDialog {
         }
     }
 
+    private static final long FILTER_DEBOUNCE_MS = 45L;
+
     private void scheduleFilter(String query) {
         cancelPendingFilter();
-        if (popup.isShowing() && !host.isFinishing() && !host.isDestroyed()) {
-            renderMatches(query);
+        if (!popup.isShowing() || host.isFinishing() || host.isDestroyed()) return;
+        if (query == null || query.trim().isEmpty()) {
+            renderMatches("");
+            return;
         }
+        final String targetQuery = query;
+        pendingFilter = () -> {
+            pendingFilter = null;
+            if (popup.isShowing() && !host.isFinishing() && !host.isDestroyed()) {
+                renderMatches(targetQuery);
+            }
+        };
+        LauncherExecutors.main().postDelayed(pendingFilter, FILTER_DEBOUNCE_MS);
     }
 
     void dismiss() {
@@ -467,9 +550,9 @@ final class SpotlightDialog {
     }
 
     private boolean focusFirstResult() {
-        if (resultsBox != null && resultsBox.getChildCount() > 0) {
+        if (visibleResultCount > 0 && !rowPool.isEmpty()) {
             hideIme();
-            resultsBox.getChildAt(0).requestFocus();
+            rowPool.get(0).row.requestFocus();
             return true;
         }
         return false;
@@ -519,61 +602,89 @@ final class SpotlightDialog {
         PackageManager pm = host.getPackageManager();
         Set<String> userHidden = AppCustomizations.loadHidden(host);
         Map<String, String> customLabels = AppCustomizations.loadLabels(host);
+        int customHash = userHidden.hashCode() * 31 + customLabels.hashCode();
         String selfPkg = host.getPackageName();
 
-        // 1. Installed TV + sideloaded apps
-        Set<String> seen = new HashSet<>();
-        Intent[] queries = {
-                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
-                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        };
-        for (int q = 0; q < queries.length; q++) {
-            boolean leanback = (q == 0);
-            for (ResolveInfo ri : pm.queryIntentActivities(queries[q], 0)) {
-                if (ri.activityInfo == null || !ri.activityInfo.exported) continue;
-                String pkg = ri.activityInfo.packageName;
-                if (pkg.equals(selfPkg) || !seen.add(pkg)) continue;
-                String baseLabel = String.valueOf(ri.loadLabel(pm)).trim();
-                String custom = customLabels.get(pkg);
-                String label = (custom != null && !custom.isEmpty()) ? custom : baseLabel;
-                if (label.isEmpty()) label = pkg;
-                boolean hidden = userHidden.contains(pkg);
-                String sub = hidden ? "Hidden App \u00B7 OK to open" : (leanback ? "TV App" : "App");
-                Drawable icon = null;
-                try {
-                    icon = ri.loadIcon(pm);
-                } catch (Throwable ignored) {
+        List<AppMeta> apps;
+        List<InputMeta> inputs;
+        synchronized (CATALOG_LOCK) {
+            boolean fresh = cachedApps != null && cachedCustomHash == customHash;
+            if (fresh) {
+                ChangedPackages changed = pm.getChangedPackages(cachedPkgSeq);
+                if (changed != null && !changed.getPackageNames().isEmpty()) {
+                    fresh = false;
                 }
-                final String targetPkg = pkg;
-                final boolean isLeanback = leanback;
-                long usedMs = LastOpened.get(host, pkg);
-                out.add(new Item(CAT_APPS, label, sub, baseLabel + " " + pkg, pkg, icon, 0, usedMs, () -> {
-                    Intent launch = isLeanback ? pm.getLeanbackLaunchIntentForPackage(targetPkg) : null;
-                    if (launch == null) launch = pm.getLaunchIntentForPackage(targetPkg);
-                    if (launch != null) {
-                        host.open(launch);
-                    } else {
-                        Toast.makeText(host, R.string.not_available, Toast.LENGTH_SHORT).show();
+            }
+            if (fresh) {
+                apps = cachedApps;
+                inputs = cachedInputs;
+            } else {
+                apps = new ArrayList<>();
+                Set<String> seen = new HashSet<>();
+                Intent[] queries = {
+                        new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
+                        new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                };
+                for (int q = 0; q < queries.length; q++) {
+                    boolean leanback = (q == 0);
+                    for (ResolveInfo ri : pm.queryIntentActivities(queries[q], 0)) {
+                        if (ri.activityInfo == null || !ri.activityInfo.exported) continue;
+                        String pkg = ri.activityInfo.packageName;
+                        if (pkg.equals(selfPkg) || !seen.add(pkg)) continue;
+                        String baseLabel = String.valueOf(ri.loadLabel(pm)).trim();
+                        String custom = customLabels.get(pkg);
+                        String label = (custom != null && !custom.isEmpty()) ? custom : baseLabel;
+                        if (label.isEmpty()) label = pkg;
+                        boolean hidden = userHidden.contains(pkg);
+                        String sub = hidden ? "Hidden App \u00B7 OK to open" : (leanback ? "TV App" : "App");
+                        apps.add(new AppMeta(label, sub, baseLabel + " " + pkg, pkg, leanback));
                     }
-                }));
+                }
+                inputs = new ArrayList<>();
+                TvInputManager tim = (TvInputManager) host.getSystemService(Context.TV_INPUT_SERVICE);
+                if (tim != null) {
+                    try {
+                        for (TvInputInfo info : tim.getTvInputList()) {
+                            if (info == null || !info.isPassthroughInput() || info.isHidden(host)) continue;
+                            CharSequence customName = info.loadCustomLabel(host);
+                            CharSequence rawName = customName != null ? customName : info.loadLabel(host);
+                            String name = rawName != null ? rawName.toString().trim() : info.getId();
+                            if (name.isEmpty()) continue;
+                            inputs.add(new InputMeta(name, info.getId()));
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                ChangedPackages latest = pm.getChangedPackages(cachedPkgSeq);
+                if (latest != null) cachedPkgSeq = latest.getSequenceNumber();
+                cachedApps = apps;
+                cachedInputs = inputs;
+                cachedCustomHash = customHash;
             }
         }
 
-        // 2. HDMI / TV Inputs
-        TvInputManager tim = (TvInputManager) host.getSystemService(Context.TV_INPUT_SERVICE);
-        if (tim != null) {
-            try {
-                for (TvInputInfo info : tim.getTvInputList()) {
-                    if (info == null || !info.isPassthroughInput() || info.isHidden(host)) continue;
-                    CharSequence customName = info.loadCustomLabel(host);
-                    CharSequence rawName = customName != null ? customName : info.loadLabel(host);
-                    String name = rawName != null ? rawName.toString().trim() : info.getId();
-                    if (name.isEmpty()) continue;
-                    final String id = info.getId();
-                    out.add(new Item(CAT_INPUTS, name, "TV Input", "hdmi av source input", null,
-                            null, R.drawable.ic_input, 0L, () -> TvInputRouter.openInput(host, id)));
+        // 1. Installed TV + sideloaded apps (icons decoded lazily only for visible matched rows)
+        for (AppMeta app : apps) {
+            final String targetPkg = app.packageName;
+            final boolean isLeanback = app.leanback;
+            long usedMs = LastOpened.get(host, targetPkg);
+            out.add(new Item(CAT_APPS, app.title, app.subtitle, app.keywords, targetPkg, null, 0, usedMs, () -> {
+                Intent launch = isLeanback ? pm.getLeanbackLaunchIntentForPackage(targetPkg) : null;
+                if (launch == null) launch = pm.getLaunchIntentForPackage(targetPkg);
+                if (launch != null) {
+                    host.open(launch);
+                } else {
+                    Toast.makeText(host, R.string.not_available, Toast.LENGTH_SHORT).show();
                 }
-            } catch (Throwable ignored) {
+            }));
+        }
+
+        // 2. HDMI / TV Inputs
+        if (inputs != null) {
+            for (InputMeta in : inputs) {
+                final String id = in.id;
+                out.add(new Item(CAT_INPUTS, in.name, "TV Input", "hdmi av source input", null,
+                        null, R.drawable.ic_input, 0L, () -> TvInputRouter.openInput(host, id)));
             }
         }
 
@@ -648,9 +759,14 @@ final class SpotlightDialog {
     static int matchScore(String text, String query) {
         if (query == null || query.isEmpty()) return 1;
         if (text == null || text.isEmpty()) return 0;
-        String t = text.toLowerCase(Locale.ROOT);
         String q = query.toLowerCase(Locale.ROOT).trim();
         if (q.isEmpty()) return 1;
+        return matchScoreLower(text.toLowerCase(Locale.ROOT), q);
+    }
+
+    private static int matchScoreLower(String t, String q) {
+        if (q == null || q.isEmpty()) return 1;
+        if (t == null || t.isEmpty()) return 0;
         if (t.startsWith(q)) return 4;
         int idx = t.indexOf(q);
         if (idx > 0) {
@@ -669,20 +785,22 @@ final class SpotlightDialog {
     private void renderMatches(String rawQuery) {
         String q = rawQuery == null ? "" : rawQuery.trim();
         if (q.isEmpty()) {
-            resultsBox.removeAllViews();
+            hidePooledRowsFrom(0);
+            visibleResultCount = 0;
             countBadge.setText("");
             emptyView.setVisibility(View.GONE);
             scroll.setVisibility(View.GONE);
             return;
         }
         if (!catalogReady) return;
+        String qLower = q.toLowerCase(Locale.ROOT);
         List<Item> matched = new ArrayList<>();
         List<Integer> scores = new ArrayList<>();
         for (Item item : catalog) {
             if (activeCategory != CAT_ALL && item.category != activeCategory) continue;
-            int titleScore = matchScore(item.title, q);
-            int subScore = matchScore(item.subtitle, q) > 1 ? 1 : 0;
-            int kwScore = matchScore(item.keywords, q) >= 2 ? 2 : 0;
+            int titleScore = matchScoreLower(item.titleLower, qLower);
+            int subScore = matchScoreLower(item.subtitleLower, qLower) > 1 ? 1 : 0;
+            int kwScore = matchScoreLower(item.keywordsLower, qLower) >= 2 ? 2 : 0;
             int score = Math.max(titleScore, Math.max(subScore, kwScore));
             if (score > 0) {
                 matched.add(item);
@@ -702,27 +820,41 @@ final class SpotlightDialog {
             return ia.title.compareToIgnoreCase(ib.title);
         });
 
-        resultsBox.removeAllViews();
-        int limit = Math.min(idx.size(), 24);
+        int limit = Math.min(idx.size(), MAX_RESULTS);
+        visibleResultCount = limit;
         countBadge.setText(String.valueOf(idx.size()));
         emptyView.setVisibility(limit == 0 ? View.VISIBLE : View.GONE);
         scroll.setVisibility(limit == 0 ? View.GONE : View.VISIBLE);
         boolean smooth = host.animations && !host.reducedMotion;
         for (int i = 0; i < limit; i++) {
-            Item item = matched.get(idx.get(i));
-            View row = buildRow(item, q, i == 0, i == limit - 1);
-            Motion.attachSmoothFocus(row, smooth, 1.015f);
-            resultsBox.addView(row);
+            RowHolder holder = obtainRowHolder(i, smooth);
+            bindRowHolder(holder, matched.get(idx.get(i)), qLower, i == 0, i == limit - 1);
+            if (holder.row.getVisibility() != View.VISIBLE) {
+                holder.row.setVisibility(View.VISIBLE);
+            }
         }
+        hidePooledRowsFrom(limit);
         updateScrollMaxHeight(input.hasFocus());
         scroll.scrollTo(0, 0);
     }
 
-    private View buildRow(Item item, String query, boolean isFirst, boolean isLast) {
+    private void hidePooledRowsFrom(int start) {
+        for (int i = start; i < rowPool.size(); i++) {
+            RowHolder h = rowPool.get(i);
+            h.boundItem = null;
+            h.iconView.setTag(null);
+            if (h.row.getVisibility() != View.GONE) {
+                h.row.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private RowHolder obtainRowHolder(int index, boolean smooth) {
+        if (index < rowPool.size()) return rowPool.get(index);
         LinearLayout row = new LinearLayout(host);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = isLast ? 0 : dp(6);
+        lp.bottomMargin = dp(6);
         row.setLayoutParams(lp);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -736,13 +868,6 @@ final class SpotlightDialog {
         iLp.setMarginEnd(dp(12));
         iconView.setLayoutParams(iLp);
         iconView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        if (item.icon != null) {
-            iconView.setImageDrawable(item.icon);
-        } else if (item.iconRes != 0) {
-            iconView.setImageResource(item.iconRes);
-            iconView.setImageTintList(AppleTvUi.tileIconColors(palette));
-            iconView.setDuplicateParentStateEnabled(true);
-        }
         row.addView(iconView);
 
         LinearLayout col = new LinearLayout(host);
@@ -751,42 +876,40 @@ final class SpotlightDialog {
         col.setDuplicateParentStateEnabled(true);
 
         TextView title = new TextView(host);
-        title.setText(highlightMatch(item.title, query, palette.accent));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         title.setTextColor(AppleTvUi.tileTextColors(palette));
-        title.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        title.setTypeface(AppleTvUi.sansRegular());
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setDuplicateParentStateEnabled(true);
         col.addView(title);
 
-        if (item.subtitle != null && !item.subtitle.isEmpty()) {
-            TextView sub = new TextView(host);
-            sub.setText(item.subtitle);
-            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            sub.setTextColor(AppleTvUi.tileSubColors(palette));
-            sub.setSingleLine(true);
-            sub.setEllipsize(TextUtils.TruncateAt.END);
-            sub.setDuplicateParentStateEnabled(true);
-            col.addView(sub);
-        }
+        TextView sub = new TextView(host);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        sub.setTextColor(AppleTvUi.tileSubColors(palette));
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        sub.setDuplicateParentStateEnabled(true);
+        col.addView(sub);
         row.addView(col);
 
         TextView hint = new TextView(host);
-        hint.setText(item.category == CAT_APPS ? "Open" : item.category == CAT_INPUTS ? "Switch" : "Run");
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         hint.setTextColor(AppleTvUi.tileSubColors(palette));
         hint.setDuplicateParentStateEnabled(true);
         hint.setPadding(dp(10), 0, 0, 0);
         row.addView(hint);
 
+        final RowHolder holder = new RowHolder(row, iconView, title, sub, hint);
         row.setOnClickListener(v -> {
             UiFeedback.playClick(v);
             dismiss();
-            if (item.action != null) item.action.run();
+            if (holder.boundItem != null && holder.boundItem.action != null) {
+                holder.boundItem.action.run();
+            }
         });
         row.setOnKeyListener((v, keyCode, event) -> {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && isFirst && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && holder.isFirst && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                 filterChips[activeCategory].requestFocus();
                 return true;
             }
@@ -796,16 +919,94 @@ final class SpotlightDialog {
             }
             return false;
         });
-        return row;
+        Motion.attachSmoothFocus(row, smooth, 1.015f);
+        resultsBox.addView(row);
+        rowPool.add(holder);
+        return holder;
     }
 
-    private static CharSequence highlightMatch(String title, String query, int accentColor) {
-        if (title == null || query == null || query.isEmpty()) return title;
-        int idx = title.toLowerCase(Locale.ROOT).indexOf(query.toLowerCase(Locale.ROOT));
+    private void bindRowHolder(RowHolder holder, Item item, String queryLower, boolean isFirst, boolean isLast) {
+        holder.boundItem = item;
+        holder.isFirst = isFirst;
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) holder.row.getLayoutParams();
+        int wantMargin = isLast ? 0 : dp(6);
+        if (lp.bottomMargin != wantMargin) {
+            lp.bottomMargin = wantMargin;
+            holder.row.setLayoutParams(lp);
+        }
+        if (!holder.row.isFocused()) {
+            holder.row.animate().cancel();
+            holder.row.setScaleX(1f);
+            holder.row.setScaleY(1f);
+        }
+
+        if (item.icon != null) {
+            holder.iconView.setTag(null);
+            holder.iconView.setImageTintList(null);
+            holder.iconView.setDuplicateParentStateEnabled(false);
+            holder.iconView.setImageDrawable(item.icon);
+        } else if (item.packageName != null) {
+            holder.iconView.setImageTintList(null);
+            holder.iconView.setDuplicateParentStateEnabled(false);
+            bindAppIconAsync(holder.iconView, item.packageName);
+        } else if (item.iconRes != 0) {
+            holder.iconView.setTag(null);
+            holder.iconView.setImageResource(item.iconRes);
+            holder.iconView.setImageTintList(AppleTvUi.tileIconColors(palette));
+            holder.iconView.setDuplicateParentStateEnabled(true);
+        } else {
+            holder.iconView.setTag(null);
+            holder.iconView.setImageDrawable(null);
+        }
+
+        holder.title.setText(highlightMatch(item.title, item.titleLower, queryLower, palette.accent));
+        if (!item.subtitle.isEmpty()) {
+            holder.sub.setText(item.subtitle);
+            if (holder.sub.getVisibility() != View.VISIBLE) holder.sub.setVisibility(View.VISIBLE);
+        } else if (holder.sub.getVisibility() != View.GONE) {
+            holder.sub.setVisibility(View.GONE);
+        }
+        holder.hint.setText(item.category == CAT_APPS ? "Open" : item.category == CAT_INPUTS ? "Switch" : "Run");
+    }
+
+    private void bindAppIconAsync(ImageView iconView, String pkg) {
+        Drawable cached = ICON_CACHE.get(pkg);
+        if (cached != null) {
+            iconView.setTag(pkg);
+            Drawable.ConstantState cs = cached.getConstantState();
+            iconView.setImageDrawable(cs != null ? cs.newDrawable(host.getResources()) : cached);
+            return;
+        }
+        iconView.setTag(pkg);
+        iconView.setImageDrawable(null);
+        LauncherExecutors.io().execute(() -> {
+            Drawable loaded = null;
+            try {
+                loaded = host.getPackageManager().getApplicationIcon(pkg);
+            } catch (Throwable ignored) {
+            }
+            if (loaded != null) {
+                ICON_CACHE.put(pkg, loaded);
+            }
+            final Drawable icon = loaded;
+            LauncherExecutors.main().post(() -> {
+                if (!popup.isShowing() || host.isFinishing() || host.isDestroyed()) return;
+                if (!pkg.equals(iconView.getTag())) return;
+                if (icon != null) {
+                    Drawable.ConstantState cs = icon.getConstantState();
+                    iconView.setImageDrawable(cs != null ? cs.newDrawable(host.getResources()) : icon);
+                }
+            });
+        });
+    }
+
+    private static CharSequence highlightMatch(String title, String titleLower, String queryLower, int accentColor) {
+        if (title == null || queryLower == null || queryLower.isEmpty()) return title;
+        int idx = titleLower.indexOf(queryLower);
         if (idx < 0) return title;
         SpannableString span = new SpannableString(title);
         span.setSpan(new ForegroundColorSpan(accentColor), idx,
-                Math.min(title.length(), idx + query.length()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                Math.min(title.length(), idx + queryLower.length()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return span;
     }
 

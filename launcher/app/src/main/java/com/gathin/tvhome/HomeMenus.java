@@ -158,7 +158,11 @@ final class HomeMenus {
             dot.setVisibility(View.GONE);
         }
         AppleTvUi.applyPopupRowVisual(ctx, row, titleView, status, icon, p);
+        boolean anim = !(ctx instanceof MainActivity) || ((MainActivity) ctx).animations;
+        boolean red = (ctx instanceof MainActivity) && ((MainActivity) ctx).reducedMotion;
+        AppleTvUi.attachRowFocus(row, anim, red, null);
         row.setOnClickListener(v -> {
+            UiFeedback.playClick(v);
             popup.dismiss();
             action.run();
         });
@@ -177,7 +181,11 @@ final class HomeMenus {
         TextView titleView = row.findViewById(R.id.title);
         titleView.setText(title);
         AppleTvUi.applyPopupRowVisual(ctx, row, titleView, null, null, p);
+        boolean anim = !(ctx instanceof MainActivity) || ((MainActivity) ctx).animations;
+        boolean red = (ctx instanceof MainActivity) && ((MainActivity) ctx).reducedMotion;
+        AppleTvUi.attachRowFocus(row, anim, red, null);
         row.setOnClickListener(v -> {
+            UiFeedback.playClick(v);
             popup.dismiss();
             action.run();
         });
@@ -192,6 +200,7 @@ final class HomeMenus {
             boolean activate = pressed[0];
             pressed[0] = false;
             if (activate) {
+                UiFeedback.playClick(v);
                 popup.dismiss();
                 action.run();
             }

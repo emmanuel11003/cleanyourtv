@@ -53,21 +53,38 @@ final class ModuleCardController {
         if (card == null) return;
 
         View panel = host.getLayoutInflater().inflate(R.layout.dialog_card_prompt, host.root, false);
+        TvOsTheme.Palette palette = TvOsTheme.resolve(host, Config.load(host));
+        panel.setBackground(AppleTvUi.dialogDrawable(host, palette));
         boolean rtl = host.getResources().getBoolean(R.bool.rtl_menu_bar);
         if (rtl) panel.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        ((TextView) panel.findViewById(R.id.title)).setText(host.getString(R.string.card_prompt_title, card.appLabel));
-        ((TextView) panel.findViewById(R.id.body)).setText(card.state == Cards.State.RESIGNED
+        TextView titleView = panel.findViewById(R.id.title);
+        titleView.setText(host.getString(R.string.card_prompt_title, card.appLabel));
+        titleView.setTextColor(palette.textPrimary);
+        TextView bodyView = panel.findViewById(R.id.body);
+        bodyView.setText(card.state == Cards.State.RESIGNED
                 ? host.getString(R.string.card_prompt_resigned, card.appLabel)
                 : card.state == Cards.State.RELABELLED
                 ? host.getString(R.string.card_prompt_relabelled, card.appLabel)
                 : host.getString(R.string.card_prompt_body, card.appLabel));
+        bodyView.setTextColor(palette.textSecondary);
         TextView names = panel.findViewById(R.id.names);
+        names.setTextColor(palette.textPrimary);
         if (Cards.fold(card.label).equals(Cards.fold(card.appLabel))) names.setVisibility(View.GONE);
         else names.setText(host.getString(R.string.card_prompt_names, card.label, card.appLabel));
-        ((TextView) panel.findViewById(R.id.identity)).setText(
+        TextView hintView = panel.findViewById(R.id.hint);
+        if (hintView != null) hintView.setTextColor(palette.textSecondary);
+        TextView identityView = panel.findViewById(R.id.identity);
+        identityView.setText(
                 host.getString(R.string.card_prompt_identity, card.pkg, Cards.shortDigest(card.digest)));
+        identityView.setTextColor(palette.textMuted);
         TextView keep = panel.findViewById(R.id.btnKeep);
         TextView show = panel.findViewById(R.id.btnShow);
+        keep.setBackground(AppleTvUi.tileDrawable(host, palette));
+        keep.setTextColor(AppleTvUi.tileTextColors(palette));
+        show.setBackground(AppleTvUi.tileDrawable(host, palette));
+        show.setTextColor(AppleTvUi.tileTextColors(palette));
+        AppleTvUi.attachRowFocus(keep, host.animations, host.reducedMotion, null);
+        AppleTvUi.attachRowFocus(show, host.animations, host.reducedMotion, null);
         if (rtl) {
             LinearLayout buttons = (LinearLayout) keep.getParent();
             buttons.removeAllViews();
@@ -144,6 +161,9 @@ final class ModuleCardController {
         View anchor = host.findViewById(R.id.btnSettings);
         LayoutInflater inflater = host.getLayoutInflater();
         View panel = inflater.inflate(R.layout.popup_cards, host.root, false);
+        TvOsTheme.Palette palette = TvOsTheme.resolve(host, Config.load(host));
+        TextView heading = panel.findViewById(R.id.heading);
+        if (heading != null) heading.setTextColor(palette.textMuted);
         if (host.getResources().getBoolean(R.bool.rtl_menu_bar)) {
             panel.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         }
@@ -154,18 +174,26 @@ final class ModuleCardController {
         for (Cards.Card card : listed) {
             View row = inflater.inflate(R.layout.item_card_row, rows, false);
             row.setTag(card.pkg);
-            ((TextView) row.findViewById(R.id.title)).setText(card.label);
+            TextView titleView = row.findViewById(R.id.title);
+            TextView stateView = row.findViewById(R.id.state);
+            titleView.setText(card.label);
             if (host.getResources().getBoolean(R.bool.rtl_menu_bar)) {
-                LinearLayout heading = (LinearLayout) row.findViewById(R.id.title).getParent();
-                View status = row.findViewById(R.id.state);
-                heading.removeView(status);
-                heading.addView(status, 0);
+                LinearLayout headingRow = (LinearLayout) titleView.getParent();
+                headingRow.removeView(stateView);
+                headingRow.addView(stateView, 0);
             }
             TextView app = row.findViewById(R.id.app);
             if (Cards.fold(card.label).equals(Cards.fold(card.appLabel))) app.setVisibility(View.GONE);
             else app.setText(host.getString(R.string.card_app_name, card.appLabel));
-            ((TextView) row.findViewById(R.id.pkg)).setText(card.pkg);
-            ((TextView) row.findViewById(R.id.digest)).setText(Cards.longDigest(card.digest));
+            TextView pkgView = row.findViewById(R.id.pkg);
+            pkgView.setText(card.pkg);
+            TextView digestView = row.findViewById(R.id.digest);
+            digestView.setText(Cards.longDigest(card.digest));
+            AppleTvUi.applyPopupRowVisual(host, row, titleView, stateView, null, palette);
+            app.setTextColor(AppleTvUi.tileSubColors(palette));
+            pkgView.setTextColor(AppleTvUi.tileSubColors(palette));
+            digestView.setTextColor(AppleTvUi.tileSubColors(palette));
+            AppleTvUi.attachRowFocus(row, host.animations, host.reducedMotion, null);
             final String pkg = card.pkg;
             row.setOnClickListener(v -> CardFeature.run(() -> {
                 Cards.Card now = cardFor(host, pkg);

@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="42dp"
+    android:layout_height="wrap_content"
+    android:minHeight="42dp"
     android:orientation="horizontal"
     android:gravity="center_vertical"
     android:paddingStart="14dp"
     android:paddingEnd="14dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp"
     android:background="@drawable/input_row_bg"
     android:focusable="true"
     android:clickable="true">
@@ -29,7 +32,8 @@
         android:duplicateParentState="true"
         android:textSize="15sp"
         android:fontFamily="@string/font_medium"
-        android:singleLine="true" />
+        android:singleLine="true"
+        android:ellipsize="end" />
 
     <View
         android:id="@+id/dot"
@@ -42,6 +46,9 @@
         android:id="@+id/status"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:maxWidth="130dp"
+        android:singleLine="true"
+        android:ellipsize="end"
         android:textColor="@drawable/pill_text_mid"
         android:duplicateParentState="true"
         android:textSize="11sp"

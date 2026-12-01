@@ -5,13 +5,17 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:background="@drawable/glass_panel"
-    android:padding="8dp"
-    android:elevation="12dp">
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:padding="10dp"
+    android:elevation="0dp">
 
     <LinearLayout
         android:id="@+id/rows"
         android:divider="@drawable/row_gap"
         android:showDividers="middle"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical" />

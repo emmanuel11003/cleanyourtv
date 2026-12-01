@@ -81,8 +81,13 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         final ComponentName component;
         final String pkg;
         final String key;
-        final Drawable banner;
-        final Drawable icon;
+        Drawable banner;
+        Drawable icon;
+        /** Deferred off-screen art decode fields: null once banner/icon are resolved. */
+        volatile ResolveInfo pendingResolveInfo;
+        boolean pendingUniform;
+        String pendingCustomBanner;
+        String pendingArtKey;
         /** Text under the tile when it is focused in the grid: the label, plus the caption for a card. */
         final String name;
         /** Ambient glow colour; 0 until sampled from the banner, or the card's accent from the start. */
@@ -313,7 +318,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final List<Entry> items = new ArrayList<>();
     private final Map<String, Long> stableIds = new HashMap<>();
     private long nextStableId = 1L;
-    private int reloadGeneration;
+    private volatile int reloadGeneration;
     private int measuredTileW;
     private int measuredTileH;
     private int measuredInnerW;
@@ -357,6 +362,42 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
      * Rebuilds the tiles. A shown module card stands in for every tile of its package (same component,
      * so focus follows it); hidden_apps wins over a card, and a card's package in dock_apps takes that slot.
      */
+    private static final Object PAYLOAD_ART = new Object();
+    private int lastTargetTileW = 320;
+    private int lastTargetTileH = 180;
+    private int lastTargetIconSide = 128;
+
+    private void decodeEntryArt(PackageManager pm, Entry e, int targetTileW, int targetTileH, int targetIconSide) {
+        ResolveInfo ri = e.pendingResolveInfo;
+        if (ri == null) return;
+        String artKey = e.pendingArtKey;
+        CachedArt cached = artKey != null ? getCachedArt(artKey) : null;
+        if (cached != null && ((cached.bannerBmp != null && !cached.bannerBmp.isRecycled())
+                || (cached.iconBmp != null && !cached.iconBmp.isRecycled()))) {
+            e.banner = wrapBitmap(ctx, cached.bannerBmp);
+            e.icon = e.banner == null ? wrapBitmap(ctx, cached.iconBmp) : null;
+            if (cached.ambient != 0 && e.ambient == 0) e.ambient = cached.ambient;
+            e.pendingResolveInfo = null;
+            return;
+        }
+        Drawable banner = null;
+        if (!e.pendingUniform) {
+            banner = bundledBanner(e.pendingCustomBanner);
+            if (banner == null) banner = iconTiles.contains(e.pkg) ? iconBanner(ri.loadIcon(pm)) : loadBanner(pm, ri);
+        }
+        Drawable icon = banner == null ? ri.loadIcon(pm) : null;
+        banner = optimizeDrawable(ctx, banner, targetTileW, targetTileH);
+        icon = optimizeDrawable(ctx, icon, targetIconSide, targetIconSide);
+        Bitmap bBmp = bitmapOf(banner);
+        Bitmap iBmp = bitmapOf(icon);
+        if (artKey != null && (bBmp != null || iBmp != null)) {
+            putCachedArt(artKey, new CachedArt(bBmp, iBmp));
+        }
+        e.banner = banner;
+        e.icon = icon;
+        e.pendingResolveInfo = null;
+    }
+
     void reload(List<Cards.Card> cards, List<ResolveInfo> leanback) {
         PackageManager pm = ctx.getPackageManager();
         // The LEANBACK query is shared with the module-card check (MainActivity); copy it before adding
@@ -388,6 +429,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         final int targetTileW = Math.max(160, Math.min(440, tileWidthPx(windowInnerW, Math.max(1, dockSize), density)));
         final int targetTileH = Math.max(90, Math.min(248, tileHeightPx(targetTileW)));
         final int targetIconSide = Math.max(96, Math.min(160, Math.round(64f * density)));
+        lastTargetTileW = targetTileW;
+        lastTargetTileH = targetTileH;
+        lastTargetIconSide = targetIconSide;
         for (ResolveInfo ri : found) {
             if (ri.activityInfo == null) continue;
             String pkg = ri.activityInfo.packageName;
@@ -408,36 +452,29 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             Drawable banner = null;
             Drawable icon = null;
             int cachedAmbient = 0;
+            boolean cacheHit = false;
             CachedArt cached = getCachedArt(artKey);
             if (cached != null && ((cached.bannerBmp != null && !cached.bannerBmp.isRecycled())
                     || (cached.iconBmp != null && !cached.iconBmp.isRecycled()))) {
                 banner = wrapBitmap(ctx, cached.bannerBmp);
                 icon = banner == null ? wrapBitmap(ctx, cached.iconBmp) : null;
                 cachedAmbient = cached.ambient;
-            } else {
-                // uniform_tiles draws the icon, so an app's banner is never loaded. A module card keeps its banner.
-                if (!useUniform) {
-                    banner = bundledBanner(customBanner);
-                    if (banner == null) banner = iconTiles.contains(pkg) ? iconBanner(ri.loadIcon(pm)) : loadBanner(pm, ri);
-                }
-                // The icon is only drawn (and sampled for the glow) when there is no banner, so a tile with a
-                // banner skips loading and decoding it.
-                icon = banner == null ? ri.loadIcon(pm) : null;
-                banner = optimizeDrawable(ctx, banner, targetTileW, targetTileH);
-                icon = optimizeDrawable(ctx, icon, targetIconSide, targetIconSide);
-                Bitmap bBmp = bitmapOf(banner);
-                Bitmap iBmp = bitmapOf(icon);
-                if (bBmp != null || iBmp != null) {
-                    putCachedArt(artKey, new CachedArt(bBmp, iBmp));
-                }
+                cacheHit = true;
             }
+            Entry entry;
             if (card != null) {
-                fresh.add(new Entry(Entry.CARD, label, component, banner, icon, card.caption, card.accent));
+                entry = new Entry(Entry.CARD, label, component, banner, icon, card.caption, card.accent);
             } else {
-                Entry entry = new Entry(label, component, banner, icon);
+                entry = new Entry(label, component, banner, icon);
                 if (cachedAmbient != 0) entry.ambient = cachedAmbient;
-                fresh.add(entry);
             }
+            if (!cacheHit) {
+                entry.pendingResolveInfo = ri;
+                entry.pendingUniform = useUniform;
+                entry.pendingCustomBanner = customBanner;
+                entry.pendingArtKey = artKey;
+            }
+            fresh.add(entry);
         }
         final Map<String, Integer> favRank = new HashMap<>(favourites.size() * 2 + 1);
         for (int i = 0, n = favourites.size(); i < n; i++) {
@@ -473,47 +510,97 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             fresh.add(docked + i, new Entry(Entry.EMPTY, "", new ComponentName(ctx, "empty-dock-slot-" + i),
                     null, null, null, 0));
         }
+        // Eagerly decode only the visible rows on Frame 1 (dock + configured rowsBelowDock);
+        // off-screen rows decode immediately off-thread in precomputeTileVisuals().
+        int visibleRows = dockRow ? (1 + Math.max(0, Math.min(rowsBelowDock, 2))) : 2;
+        int eagerLimit = Math.min(fresh.size(), Math.max(dockSize, dockSize * visibleRows));
+        for (int i = 0; i < eagerLimit; i++) {
+            Entry e = fresh.get(i);
+            if (e.kind != Entry.EMPTY && e.pendingResolveInfo != null) {
+                decodeEntryArt(pm, e, targetTileW, targetTileH, targetIconSide);
+            }
+        }
         items.clear();
         items.addAll(fresh);
         final int gen = ++reloadGeneration;
         notifyDataSetChanged();
-        precomputeTileVisuals(fresh, gen);
+        precomputeTileVisuals(fresh, gen, targetTileW, targetTileH, targetIconSide);
     }
 
-    private void precomputeTileVisuals(List<Entry> entries, int gen) {
+    private void precomputeTileVisuals(List<Entry> entries, int gen, int targetTileW, int targetTileH, int targetIconSide) {
         final List<Entry> todo = new ArrayList<>();
         for (Entry e : entries) {
             if (e.kind == Entry.EMPTY) continue;
+            boolean needArt = e.pendingResolveInfo != null;
             boolean needBackdrop = uniformTiles && e.banner == null && e.icon != null
                     && e.icon.getConstantState() != null && e.backdrop == null;
-            boolean needAmbient = e.ambient == 0 && (e.banner != null || e.icon != null);
-            if (needBackdrop || needAmbient) {
+            boolean needAmbient = e.ambient == 0 && (needArt || e.banner != null || e.icon != null);
+            if (needArt || needBackdrop || needAmbient) {
                 todo.add(e);
             }
         }
         if (todo.isEmpty()) return;
+        final PackageManager pm = ctx.getPackageManager();
         LauncherExecutors.io().execute(() -> {
             final List<int[]> computed = new ArrayList<>(todo.size());
             final int[] ambients = new int[todo.size()];
+            final boolean[] artDecoded = new boolean[todo.size()];
+            final Drawable[] decodedBanners = new Drawable[todo.size()];
+            final Drawable[] decodedIcons = new Drawable[todo.size()];
             for (int i = 0; i < todo.size(); i++) {
                 if (reloadGeneration != gen) return;
                 Entry e = todo.get(i);
+                Drawable b = e.banner;
+                Drawable ic = e.icon;
+                ResolveInfo ri = e.pendingResolveInfo;
+                if (ri != null) {
+                    String artKey = e.pendingArtKey;
+                    CachedArt cached = artKey != null ? getCachedArt(artKey) : null;
+                    if (cached != null && ((cached.bannerBmp != null && !cached.bannerBmp.isRecycled())
+                            || (cached.iconBmp != null && !cached.iconBmp.isRecycled()))) {
+                        b = wrapBitmap(ctx, cached.bannerBmp);
+                        ic = b == null ? wrapBitmap(ctx, cached.iconBmp) : null;
+                    } else {
+                        if (!e.pendingUniform) {
+                            b = bundledBanner(e.pendingCustomBanner);
+                            if (b == null) b = iconTiles.contains(e.pkg) ? iconBanner(ri.loadIcon(pm)) : loadBanner(pm, ri);
+                        }
+                        ic = b == null ? ri.loadIcon(pm) : null;
+                        b = optimizeDrawable(ctx, b, targetTileW, targetTileH);
+                        ic = optimizeDrawable(ctx, ic, targetIconSide, targetIconSide);
+                        Bitmap bBmp = bitmapOf(b);
+                        Bitmap iBmp = bitmapOf(ic);
+                        if (artKey != null && (bBmp != null || iBmp != null)) {
+                            putCachedArt(artKey, new CachedArt(bBmp, iBmp));
+                        }
+                    }
+                    decodedBanners[i] = b;
+                    decodedIcons[i] = ic;
+                    artDecoded[i] = true;
+                }
                 int amb = e.ambient;
-                if (amb == 0) {
-                    amb = uniformTiles && e.banner == null
-                            ? dominantColor(e.icon)
-                            : vividColor(e.banner != null ? e.banner : e.icon);
+                if (amb == 0 && (b != null || ic != null)) {
+                    amb = uniformTiles && b == null
+                            ? dominantColor(ic)
+                            : vividColor(b != null ? b : ic);
                 }
                 ambients[i] = amb;
-                boolean needBackdrop = uniformTiles && e.banner == null && e.icon != null
-                        && e.icon.getConstantState() != null && e.backdrop == null;
-                computed.add(needBackdrop ? backdrop(e.icon, amb) : null);
+                boolean needBackdrop = uniformTiles && b == null && ic != null
+                        && ic.getConstantState() != null && e.backdrop == null;
+                computed.add(needBackdrop ? backdrop(ic, amb) : null);
             }
             LauncherExecutors.main().post(() -> {
                 if (reloadGeneration != gen) return;
                 for (int i = 0; i < todo.size(); i++) {
                     Entry e = todo.get(i);
-                    if (e.ambient == 0) {
+                    boolean changed = false;
+                    if (artDecoded[i] && e.pendingResolveInfo != null) {
+                        e.banner = decodedBanners[i];
+                        e.icon = decodedIcons[i];
+                        e.pendingResolveInfo = null;
+                        changed = true;
+                    }
+                    if (e.ambient == 0 && ambients[i] != 0) {
                         e.ambient = ambients[i];
                         String customBanner = appBanners.get(e.pkg);
                         String artKey = e.component.flattenToShortString() + "|"
@@ -526,8 +613,11 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                     if (bd != null && e.backdrop == null) {
                         e.backdrop = bd;
                         e.backdropDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, e.backdrop);
+                        changed = true;
+                    }
+                    if (changed) {
                         int pos = items.indexOf(e);
-                        if (pos >= 0) notifyItemChanged(pos);
+                        if (pos >= 0) notifyItemChanged(pos, PAYLOAD_ART);
                     }
                 }
             });
@@ -794,6 +884,53 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     @Override
+    public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position, @NonNull List<Object> payloads) {
+        if (!payloads.isEmpty() && !isLibraryAt(position) && holder instanceof Holder) {
+            Entry e = items.get(position);
+            if (e.kind != Entry.EMPTY) {
+                if (e.pendingResolveInfo != null) {
+                    decodeEntryArt(ctx.getPackageManager(), e, lastTargetTileW, lastTargetTileH, lastTargetIconSide);
+                }
+                bindEntryVisuals((Holder) holder, e, position);
+                return;
+            }
+        }
+        onBindViewHolder(holder, position);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void bindEntryVisuals(Holder h, Entry e, int position) {
+        // A fully opaque banner covers the whole card (centerCrop), so the card's own fill under it is drawn for
+        // nothing on every frame; keep it under banners with transparent parts and under icon tiles.
+        h.card.setBackground(e.banner != null && e.banner.getOpacity() == PixelFormat.OPAQUE ? null : h.cardBackground);
+        if (uniformTiles && e.banner == null) {
+            if (e.backdropDrawable != null) {
+                h.card.setBackground(e.backdropDrawable);
+            } else if (e.icon != null && e.icon.getConstantState() != null) {
+                h.card.setBackground(h.cardBackground);
+            } else {
+                e.backdrop = backdrop(e.icon, ambientColorAt(position));
+                e.backdropDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, e.backdrop);
+                h.card.setBackground(e.backdropDrawable);
+            }
+        }
+        if (e.banner != null) {
+            h.icon.setImageDrawable(null);
+            h.banner.setImageDrawable(e.banner);
+            h.banner.setVisibility(View.VISIBLE);
+            h.icon.setVisibility(View.GONE);
+            h.label.setVisibility(View.GONE);
+        } else {
+            h.banner.setImageDrawable(null);
+            h.banner.setVisibility(View.GONE);
+            h.icon.setImageDrawable(e.icon);
+            h.icon.setVisibility(View.VISIBLE);
+            h.label.setText(e.label);
+            h.label.setVisibility(uniformTiles ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    @Override
     @SuppressWarnings("deprecation")
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
         if (isLibraryAt(position)) return;
@@ -809,6 +946,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             h.card.setOnClickListener(null);
             h.card.setOnLongClickListener(null);
             return;
+        }
+        if (e.pendingResolveInfo != null) {
+            decodeEntryArt(ctx.getPackageManager(), e, lastTargetTileW, lastTargetTileH, lastTargetIconSide);
         }
         h.card.setOnClickListener(h);
         h.card.setOnLongClickListener(h);
@@ -843,34 +983,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         h.card.setTranslationZ(carried ? 8f * density : (focused && animateNow ? 2f * density : 0f));
         h.banner.setScaleX(focused && animateNow && advancedEffects ? 1.02f : 1f);
         h.banner.setScaleY(focused && animateNow && advancedEffects ? 1.02f : 1f);
-        // A fully opaque banner covers the whole card (centerCrop), so the card's own fill under it is drawn for
-        // nothing on every frame; keep it under banners with transparent parts and under icon tiles.
-        h.card.setBackground(e.banner != null && e.banner.getOpacity() == PixelFormat.OPAQUE ? null : h.cardBackground);
-        if (uniformTiles && e.banner == null) {
-            if (e.backdropDrawable != null) {
-                h.card.setBackground(e.backdropDrawable);
-            } else if (e.icon != null && e.icon.getConstantState() != null) {
-                h.card.setBackground(h.cardBackground);
-            } else {
-                e.backdrop = backdrop(e.icon, ambientColorAt(position));
-                e.backdropDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, e.backdrop);
-                h.card.setBackground(e.backdropDrawable);
-            }
-        }
-        if (e.banner != null) {
-            h.icon.setImageDrawable(null);
-            h.banner.setImageDrawable(e.banner);
-            h.banner.setVisibility(View.VISIBLE);
-            h.icon.setVisibility(View.GONE);
-            h.label.setVisibility(View.GONE);
-        } else {
-            h.banner.setImageDrawable(null);
-            h.banner.setVisibility(View.GONE);
-            h.icon.setImageDrawable(e.icon);
-            h.icon.setVisibility(View.VISIBLE);
-            h.label.setText(e.label);
-            h.label.setVisibility(uniformTiles ? View.GONE : View.VISIBLE);
-        }
+        bindEntryVisuals(h, e, position);
     }
 
     @Override

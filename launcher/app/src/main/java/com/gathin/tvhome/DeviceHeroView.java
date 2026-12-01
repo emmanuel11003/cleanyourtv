@@ -38,7 +38,7 @@ public final class DeviceHeroView extends View {
         rimPaint.setStyle(Paint.Style.STROKE);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(0xFF9095A1);
-        textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        textPaint.setTypeface(AppleTvUi.sansMedium());
         textPaint.setLetterSpacing(0.015f);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         // Cache vector box on a GPU texture so D-pad focus moves never re-shade the gradients on mt5896.

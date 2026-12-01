@@ -53,7 +53,7 @@ final class ClockScene {
     private final ImageView ambient;
     private final MonthCalendarView calendar;
     private final View calendarDivider;
-    private final DitheredRadialGlowDrawable glow;
+    private DitheredRadialGlowDrawable glow;
     private SpringAnimation enterSx, enterSy, enterTy;
     private boolean started;
     private final Runnable startEnter = new Runnable() {
@@ -124,10 +124,16 @@ final class ClockScene {
         ambient = root.findViewById(R.id.dreamAmbient);
         calendar = root.findViewById(R.id.dreamCalendar);
         calendarDivider = root.findViewById(R.id.dreamCalendarDivider);
-        glow = new DitheredRadialGlowDrawable();
-        ambient.setBackground(glow);
         colorIndex = random.nextInt(PALETTE.length);
-        setGlow(PALETTE[colorIndex]);
+    }
+
+    private DitheredRadialGlowDrawable ensureGlow() {
+        if (glow == null) {
+            glow = new DitheredRadialGlowDrawable();
+            ambient.setBackground(glow);
+            setGlow(PALETTE[colorIndex]);
+        }
+        return glow;
     }
 
     void start() {
@@ -149,7 +155,7 @@ final class ClockScene {
         clockRefresh.stop();
         content.animate().cancel();
         wallpaperGeneration++;   // a decode still running must not attach its picture to a stopped scene
-        glow.release();
+        if (glow != null) glow.release();
     }
 
     /**
@@ -179,7 +185,7 @@ final class ClockScene {
         } else if ("glow".equals(bgChoice)) {
             wallpaperShown = false;
             ambient.setImageDrawable(null);
-            ambient.setBackground(glow);
+            ambient.setBackground(ensureGlow());
             return;
         }
 
@@ -195,6 +201,8 @@ final class ClockScene {
             if (!cfg.clockGlow) {
                 wallpaperShown = true;   // plain black behind the clock (OLED); stops the glow cycle
                 ambient.setBackground(null);
+            } else {
+                ensureGlow();
             }
             return;
         }
@@ -223,6 +231,8 @@ final class ClockScene {
             wallpaperShown = true;
             ambient.setBackground(null);
             ambient.setImageDrawable(new BitmapDrawable(wallpaperRes, bmp));
+        } else if (cfg.clockGlow) {
+            ensureGlow();
         }
     }
 
@@ -329,14 +339,14 @@ final class ClockScene {
         float y = maxY * (0.1f + 0.8f * random.nextFloat());
         content.setX(x);
         content.setY(y);
-        if (parent.getWidth() > 0 && parent.getHeight() > 0) {
+        if (glow != null && parent.getWidth() > 0 && parent.getHeight() > 0) {
             glow.setCenter((x + content.getWidth() / 2f) / parent.getWidth(),
                     (y + content.getHeight() / 2f) / parent.getHeight());
         }
     }
 
     private void shiftGlow() {
-        if (wallpaperShown || glowOff) return;
+        if (wallpaperShown || glowOff || glow == null) return;
         int from = glowColor;
         colorIndex = (colorIndex + 1) % PALETTE.length;
         int to = PALETTE[colorIndex];
@@ -349,7 +359,7 @@ final class ClockScene {
 
     private void setGlow(int color) {
         glowColor = color;
-        glow.setColor(color);
+        if (glow != null) glow.setColor(color);
     }
 
     /**

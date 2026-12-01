@@ -32,6 +32,10 @@ final class RamManagerDialog {
 
     static void show(Context ctx, Runnable onMemoryChanged) {
         if (ctx == null) return;
+        if (ctx instanceof android.app.Activity
+                && (((android.app.Activity) ctx).isFinishing() || ((android.app.Activity) ctx).isDestroyed())) {
+            return;
+        }
         final float d = ctx.getResources().getDisplayMetrics().density;
         final Config cfg = Config.load(ctx);
         final boolean reduceTransparency = cfg.reduceTransparency;
@@ -104,7 +108,7 @@ final class RamManagerDialog {
         cardLp.bottomMargin = dp(d, 28);
         outer.addView(card, cardLp);
 
-        int insetH = dp(d, 6);
+        int insetH = dp(d, 8);
 
         // Header row
         LinearLayout header = new LinearLayout(ctx);
