@@ -13,8 +13,8 @@ android {
         applicationId providers.gradleProperty('launcherApplicationId').getOrElse('com.gathin.tvhome')
         minSdk 26
         targetSdk 34
-        versionCode 83
-        versionName '8.3'
+        versionCode 84
+        versionName '8.3.1'
         resourceConfigurations += [
                 'en', 'nb', 'de', 'ca', 'es', 'b+es+419', 'fr', 'ru', 'zh-rCN', 'zh-rTW',
                 'th', 'b+sr+Latn', 'pl', 'ar', 'iw', 'tr', 'pt', 'pt-rPT', 'fi', 'vi',
@@ -118,6 +118,8 @@ tasks.register('optimizeReleaseApk') {
         run(["${bt}/${v6Exe('apksigner')}", 'verify', out.absolutePath])
         def namedOut = new File(apkDir.get().asFile, "CleanYourTV-v${android.defaultConfig.versionName}-NativeBlue.apk")
         java.nio.file.Files.copy(out.toPath(), namedOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        def stableOut = new File(apkDir.get().asFile, "tvhome-release-optimized.apk")
+        java.nio.file.Files.copy(out.toPath(), stableOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         logger.lifecycle("CleanYourTV v${android.defaultConfig.versionName}: ${out} (${out.length()} bytes, gate 1000000)")
         logger.lifecycle("CleanYourTV Named APK: ${namedOut} (${namedOut.length()} bytes)")
         if (out.length() > 1000000) throw new GradleException("APK size gate exceeded: ${out.length()} > 1000000 bytes")

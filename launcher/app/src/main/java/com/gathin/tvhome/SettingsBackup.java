@@ -335,10 +335,24 @@ final class SettingsBackup {
                 ed.putBoolean(k, (Boolean) v);
                 return true;
             }
+            if (v instanceof Integer) {
+                ed.putInt(k, (Integer) v);
+                return true;
+            }
+            if (v instanceof Long) {
+                ed.putLong(k, (Long) v);
+                return true;
+            }
             if (v instanceof Number) {
                 double d = ((Number) v).doubleValue();
                 if (!Double.isFinite(d)) return false;
-                ed.putInt(k, ((Number) v).intValue());
+                if (d == Math.rint(d) && d >= Integer.MIN_VALUE && d <= Integer.MAX_VALUE) {
+                    ed.putInt(k, (int) d);
+                } else if (d == Math.rint(d) && d >= Long.MIN_VALUE && d <= Long.MAX_VALUE) {
+                    ed.putLong(k, (long) d);
+                } else {
+                    ed.putFloat(k, (float) d);
+                }
                 return true;
             }
             if (v instanceof String) {

@@ -29,6 +29,7 @@ public final class DeviceHeroView extends View {
     private float cornerRadius;
     private float textX, textY, subTextY;
     private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
+    private final String versionSubtitle;
 
     public DeviceHeroView(Context context) {
         this(context, null);
@@ -36,6 +37,13 @@ public final class DeviceHeroView extends View {
 
     public DeviceHeroView(Context context, AttributeSet attrs) {
         super(context, attrs);
+        String vName = "8.3.1";
+        try {
+            vName = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
+            if (vName == null || vName.isEmpty()) vName = "8.3.1";
+        } catch (Exception ignored) {
+        }
+        versionSubtitle = "v" + vName + " \u00b7 Native Blue";
         rimPaint.setStyle(Paint.Style.STROKE);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(0xFF9095A1);
@@ -130,6 +138,6 @@ public final class DeviceHeroView extends View {
         canvas.drawRoundRect(topRect, cornerRadius, cornerRadius, topPaint);
         canvas.drawRoundRect(topRect, cornerRadius, cornerRadius, rimPaint);
         canvas.drawText("CleanYourTV", textX, textY, textPaint);
-        canvas.drawText("v8.3 \u00b7 Native Blue", textX, subTextY, subTextPaint);
+        canvas.drawText(versionSubtitle, textX, subTextY, subTextPaint);
     }
 }

@@ -313,7 +313,7 @@
                 <!-- System / memory status inside the adaptive dock (shown when show_stats is on). -->
                 <TextView
                     android:id="@+id/stats"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
                     android:layout_marginTop="6dp"

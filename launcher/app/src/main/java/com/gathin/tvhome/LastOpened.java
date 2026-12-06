@@ -79,7 +79,7 @@ final class LastOpened {
         if (!hasUsageStatsPermission(ctx)) return;
         lastSyncAt = started;
         syncing = true;
-        Thread t = new Thread(() -> {
+        LauncherExecutors.io().execute(() -> {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             try {
                 UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
@@ -108,9 +108,7 @@ final class LastOpened {
             } finally {
                 syncing = false;
             }
-        }, "TvHome-UsageStatsSync");
-        t.setDaemon(true);
-        t.start();
+        });
     }
 
     /** Milliseconds since the epoch, or 0 when Home never opened the app. */
@@ -146,6 +144,11 @@ final class LastOpened {
         return out;
     }
 
+    private static long cachedDescribeWhenMin = -1;
+    private static long cachedDescribeNowMin = -1;
+    private static Locale cachedDescribeLocale;
+    private static String cachedDescribeStr;
+
     /**
      * "5 minutes ago" within the hour, then the day and the time: "today, 11:40 am", "yesterday, 9:40 pm",
      * "3 days ago, 9:40 pm", "Oct 12, 9:40 pm". The parts are Android's own wording in the TV's language.
@@ -154,15 +157,29 @@ final class LastOpened {
         long now = System.currentTimeMillis();
         // Under a minute Android says "0 minutes ago"; one minute reads better.
         when = Math.min(when, now - DateUtils.MINUTE_IN_MILLIS);
+        long whenMin = when / DateUtils.MINUTE_IN_MILLIS;
+        long nowMin = now / DateUtils.MINUTE_IN_MILLIS;
+        Locale loc = Locale.getDefault();
+        if (whenMin == cachedDescribeWhenMin && nowMin == cachedDescribeNowMin
+                && loc.equals(cachedDescribeLocale) && cachedDescribeStr != null) {
+            return cachedDescribeStr;
+        }
+        String result;
         if (now - when < DateUtils.HOUR_IN_MILLIS) {
-            return DateUtils.getRelativeTimeSpanString(when, now, DateUtils.MINUTE_IN_MILLIS).toString();
+            result = DateUtils.getRelativeTimeSpanString(when, now, DateUtils.MINUTE_IN_MILLIS).toString();
+        } else {
+            String day = DateUtils.getRelativeTimeSpanString(when, now, DateUtils.DAY_IN_MILLIS).toString();
+            // It follows "last used" mid-sentence: "yesterday", not "Yesterday". Month names keep their capital.
+            if (loc.getLanguage().equals("en") && (day.startsWith("Yesterday") || day.startsWith("Today"))) {
+                day = Character.toLowerCase(day.charAt(0)) + day.substring(1);
+            }
+            result = day + ", " + DateUtils.formatDateTime(ctx, when, DateUtils.FORMAT_SHOW_TIME);
         }
-        String day = DateUtils.getRelativeTimeSpanString(when, now, DateUtils.DAY_IN_MILLIS).toString();
-        // It follows "last used" mid-sentence: "yesterday", not "Yesterday". Month names keep their capital.
-        if (Locale.getDefault().getLanguage().equals("en") && (day.startsWith("Yesterday") || day.startsWith("Today"))) {
-            day = Character.toLowerCase(day.charAt(0)) + day.substring(1);
-        }
-        return day + ", " + DateUtils.formatDateTime(ctx, when, DateUtils.FORMAT_SHOW_TIME);
+        cachedDescribeWhenMin = whenMin;
+        cachedDescribeNowMin = nowMin;
+        cachedDescribeLocale = loc;
+        cachedDescribeStr = result;
+        return result;
     }
 
     private static SharedPreferences prefs(Context ctx) {

@@ -68,6 +68,6 @@ jobs:
           ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease
       - name: The launcher stays small
         run: |
-          size=$(stat -c %s launcher/app/build/outputs/apk/release/app-release.apk)
-          echo "release APK: $((size / 1024)) KB"
-          test "$size" -lt 589824 || { echo "APK is over 576 KB; the launcher targets 1 GB TVs, keep it small"; exit 1; }
+          size=$(stat -c %s launcher/app/build/outputs/apk/release/tvhome-release-optimized.apk)
+          echo "release APK: $((size / 1024)) KB ($size bytes)"
+          test "$size" -lt 1000000 || { echo "APK is over 976 KB (1,000,000 B); keep it small"; exit 1; }

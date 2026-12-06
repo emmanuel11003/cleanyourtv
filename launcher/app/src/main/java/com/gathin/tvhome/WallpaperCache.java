@@ -157,6 +157,14 @@ final class WallpaperCache {
         try {
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inScaled = false;
+            if (screenW > 0 && screenH > 0) {
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeResource(res, resId, options);
+                if (options.outWidth > 0 && options.outHeight > 0) {
+                    options.inSampleSize = WallpaperSize.sampleSize(options.outWidth, options.outHeight, screenW, screenH);
+                }
+                options.inJustDecodeBounds = false;
+            }
             options.inPreferredConfig = bitmapConfig;
             options.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB);
             options.inMutable = shade != 0;
@@ -180,6 +188,10 @@ final class WallpaperCache {
             if (decoded.isMutable()) {
                 new Canvas(decoded).drawColor(shade);
             }
+        }
+        // Opaque wallpapers never need alpha blending over the screen; dropping the alpha flag disables GL_BLEND.
+        if (shade == 0 && !decoded.hasAlpha() && decoded.getConfig() != Bitmap.Config.HARDWARE) {
+            decoded.setHasAlpha(false);
         }
         Bitmap gpu = decoded.copy(Bitmap.Config.HARDWARE, false);
         if (gpu != null) {

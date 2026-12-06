@@ -26,14 +26,40 @@ final class MemInfo {
         return new long[]{Math.max(0, totalMb - availableMb), totalMb};
     }
 
-    /** The kB figure of a "Name:   1234 kB" line, or -1. */
-    private static long kb(String line) {
-        String[] t = line.trim().split("\\s+");
-        if (t.length < 2) return -1;
-        try {
-            return Long.parseLong(t[1]);
-        } catch (NumberFormatException e) {
-            return -1;
+    /** Streaming reader avoiding per-tick List<String> and regex allocations on Home. */
+    static long[] usedOfTotalMbFromFile(java.io.BufferedReader reader) throws java.io.IOException {
+        long total = -1, available = -1, free = -1, buffers = -1, cached = -1;
+        for (String line; (line = reader.readLine()) != null;) {
+            if (line.startsWith("MemTotal:")) total = kb(line);
+            else if (line.startsWith("MemAvailable:")) available = kb(line);
+            else if (line.startsWith("MemFree:")) free = kb(line);
+            else if (line.startsWith("Buffers:")) buffers = kb(line);
+            else if (line.startsWith("Cached:")) cached = kb(line);
+            if (total >= 0 && available >= 0 && free >= 0 && buffers >= 0 && cached >= 0) break;
         }
+        if (available < 0 && free >= 0) available = free + Math.max(0, buffers) + Math.max(0, cached);
+        if (available < 0 || total <= 0) return null;
+        long totalMb = total / 1024;
+        long availableMb = Math.min(total, available) / 1024;
+        return new long[]{Math.max(0, totalMb - availableMb), totalMb};
+    }
+
+    /** The kB figure of a "Name:   1234 kB" line, or -1 (zero regex/array allocation). */
+    private static long kb(String line) {
+        int len = line.length(), i = 0;
+        while (i < len && line.charAt(i) != ':') i++;
+        i++;
+        while (i < len && line.charAt(i) <= ' ') i++;
+        if (i >= len) return -1;
+        long val = 0;
+        boolean any = false;
+        while (i < len) {
+            char c = line.charAt(i);
+            if (c < '0' || c > '9') break;
+            val = val * 10L + (c - '0');
+            any = true;
+            i++;
+        }
+        return any ? val : -1;
     }
 }

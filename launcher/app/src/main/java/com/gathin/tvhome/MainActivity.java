@@ -211,6 +211,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private static final int BACKDROP_W = 128, BACKDROP_H = 72;
     private static final Rect BACKDROP_RECT = new Rect(0, 0, BACKDROP_W, BACKDROP_H);
     private boolean singlePassBackdrop;
+    private boolean singlePassOverlay;
+
+    private boolean unifiedBackdrop() {
+        return singlePassBackdrop || singlePassOverlay;
+    }
     private int backdropBaseColor;
     private Bitmap[] backdropBuffers;
     private Canvas[] backdropCanvases;
@@ -630,8 +635,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         sky = findViewById(R.id.sky);
         sky.setIntensity(customWallpaper ? 0 : cfg.skyIntensity);
         singlePassBackdrop = !hasWallpaper && cfg.skyIntensity == 0;
+        singlePassOverlay = hasWallpaper && cfg.skyIntensity == 0;
         if (singlePassBackdrop) {
-            initSinglePassBackdrop();
+            initSinglePassBackdrop(false);
         }
         glass = findViewById(R.id.glass);
         glass.setStyle(cfg.glassStyle);
@@ -644,7 +650,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         ambientGlow = cfg.ambientGlow && !customWallpaper;
         glowSnap = cfg.glowSnap;
         appGlow = cfg.appGlow;
-        if (!ambientGlow || singlePassBackdrop) ambient.setVisibility(View.GONE);
         heroName = findViewById(R.id.heroName);
         hero = findViewById(R.id.hero);
         // The hero is now a group (name, and the cinematic lines): without this every fade of the default
@@ -658,6 +663,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         heroDotsShown = cfg.cinematicDots;
         cinematicWhiteFocus = cfg.cinematicWhiteFocus;
         heroArtAlpha = customWallpaper ? 0f : (cfg.cinematicArt / 100f) * 0.42f;
+        if (singlePassOverlay) {
+            if (ambientGlow || (cinematic && (heroArtAlpha > 0f || cfg.cinematicScrim > 0))) {
+                initSinglePassBackdrop(true);
+            } else {
+                singlePassOverlay = false;
+                ambient.setVisibility(View.GONE);
+            }
+        } else if (!ambientGlow || singlePassBackdrop) {
+            ambient.setVisibility(View.GONE);
+        }
         if (cinematic) setUpCinematicShelf(cfg.cinematicScrim);
         // dock_title false: the name above the dock (and the cinematic lines under it) never shows; the glow
         // still follows the dock.
@@ -1565,8 +1580,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (pillsShown) {
             refreshPillsAfterNextDraw();
         } else {
-            updateWifiLabel();
-            TvInputRouter.updateInputsButton(this);
+            refreshPillsAfterNextDraw();
             pillsShown = true;
         }
         if (showStats) startStats();
@@ -1645,7 +1659,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             glass.setAlpha(0f);
             heroShown = false;
             hero.setAlpha(0f);
-            if (singlePassBackdrop) {
+            if (unifiedBackdrop()) {
                 backdropAmbientVisible = false;
                 backdropArtVisible = false;
                 renderSinglePassBackdrop();
@@ -1714,7 +1728,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             heroArt.animate().cancel();
             heroArt.setImageDrawable(null);
         }
-        if (singlePassBackdrop) renderSinglePassBackdrop();
+        if (unifiedBackdrop()) renderSinglePassBackdrop();
         heroArtCache.evictAll();
         heroArtKey = null;
         // One LEANBACK query for both the tiles and the card checks.
@@ -1883,7 +1897,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             heroArt.animate().cancel();
             heroArt.setImageDrawable(null);
         }
-        if (singlePassBackdrop) renderSinglePassBackdrop();
+        if (unifiedBackdrop()) renderSinglePassBackdrop();
         heroArtCache.evictAll();
         heroArtKey = null;
         wallpaperPlayer.releaseForMemoryPressure();
@@ -1979,6 +1993,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         wallpaperPlayer.close();
         releaseSinglePassBackdrop();
+        if (statsThread != null) {
+            if (statsBg != null) statsBg.removeCallbacksAndMessages(null);
+            statsThread.quitSafely();
+            statsThread = null;
+            statsBg = null;
+        }
         ConnectivityManager cm = getApplicationContext().getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
         if (tim != null && inputCallbackRegistered) {
@@ -2652,14 +2672,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // Snap the shelf instead of sliding and fading it: each of those frames repaints the
             // full-screen panel, and this switch exists for the GPUs that cannot afford it.
             hero.animate().cancel();
-            if (!singlePassBackdrop) ambient.animate().cancel();
+            if (!unifiedBackdrop()) ambient.animate().cancel();
             fillHero(position, label);
             hero.setY(y);
             hero.setTranslationX(0f);
             hero.setAlpha(1f);
             if (ambientGlow) {
                 setAmbient(color);
-                if (!singlePassBackdrop) ambient.setAlpha(1f);
+                if (!unifiedBackdrop()) ambient.setAlpha(1f);
             }
             heroShown = true;
             return;
@@ -2668,13 +2688,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (!heroShown) {
             stopAmbientAnimation();
             hero.animate().cancel();
-            if (!singlePassBackdrop) ambient.animate().cancel();
+            if (!unifiedBackdrop()) ambient.animate().cancel();
             fillHero(position, label);
             hero.setY(y + 12 * density);
             hero.setTranslationX(0f);
             hero.animate().y(y).alpha(1f).setDuration(160).setInterpolator(scrollInterpolator).start();
             if (ambientGlow) {
-                if (singlePassBackdrop) {
+                if (unifiedBackdrop()) {
                     if (advancedEffects && ambientColor != -1 && backdropAmbientVisible) {
                         transitionAmbient(color);
                     } else {
@@ -2697,11 +2717,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             hero.animate().alpha(1f).translationX(0f).setDuration(100).setInterpolator(scrollInterpolator).start();
             if (ambientGlow && advancedEffects) {
                 transitionAmbient(color);
-            } else if (ambientGlow && (color != ambientColor || (singlePassBackdrop && !backdropAmbientVisible))) {
-                if (singlePassBackdrop || glowSnap) {
-                    if (!singlePassBackdrop) ambient.animate().cancel();
+            } else if (ambientGlow && (color != ambientColor || (unifiedBackdrop() && !backdropAmbientVisible))) {
+                if (unifiedBackdrop() || glowSnap) {
+                    if (!unifiedBackdrop()) ambient.animate().cancel();
                     setAmbient(color);
-                    if (!singlePassBackdrop) ambient.setAlpha(1f);
+                    if (!unifiedBackdrop()) ambient.setAlpha(1f);
                 } else {
                     ambient.animate().alpha(0.45f).setDuration(75).withEndAction(() -> {
                         setAmbient(color);
@@ -2715,7 +2735,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // finish them, or the shelf and the glow stay dim until focus moves to another app.
             if (hero.getAlpha() < 1f) hero.animate().alpha(1f).setDuration(110).start();
             if (ambientGlow) {
-                if (singlePassBackdrop) {
+                if (unifiedBackdrop()) {
                     if (!backdropAmbientVisible || color != ambientColor) setAmbient(color);
                 } else if (color == ambientColor && ambient.getAlpha() < 1f) {
                     ambient.animate().alpha(1f).setDuration(140).start();
@@ -2743,7 +2763,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         heroName.setLetterSpacing(-0.025f);
         heroMeta.setVisibility(View.INVISIBLE);   // keeps its height, so the name does not jump when it fills in
         heroDots.setVisibility(heroDotsShown ? View.VISIBLE : View.GONE);
-        heroArt.setVisibility(!singlePassBackdrop && heroArtAlpha > 0f ? View.VISIBLE : View.GONE);
+        heroArt.setVisibility(!unifiedBackdrop() && heroArtAlpha > 0f ? View.VISIBLE : View.GONE);
         // One stretched bitmap: apply its alpha while drawing instead of through an offscreen buffer.
         heroArt.forceHasOverlappingRendering(false);
         View scrim = findViewById(R.id.heroScrim);
@@ -2751,7 +2771,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (scrim != null) scrim.setVisibility(View.GONE);
             return;
         }
-        if (singlePassBackdrop) {
+        if (unifiedBackdrop()) {
             scrimBmp = buildScrimBitmap();
             scrimAlpha = scrimPercent * 255 / 100;
             if (scrim != null) scrim.setVisibility(View.GONE);
@@ -2823,17 +2843,20 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         String key = adapter.keyAt(position);
         if (key == null) return;
         cancelHeroArtPending();
-        if (!singlePassBackdrop) heroArt.animate().cancel();
-        if (key.equals(heroArtKey)) {
-            if (singlePassBackdrop) {
+        if (unifiedBackdrop()) {
+            if (key.equals(heroArtKey)) {
                 if (!backdropArtVisible && currentHeroArt != null && !currentHeroArt.isRecycled()) {
                     backdropArtVisible = true;
                     renderSinglePassBackdrop();
                 }
-            } else {
-                fadeHeroArt(HERO_ART_CROSSFADE_MS);
+                return;
             }
-            return;
+        } else {
+            heroArt.animate().cancel();
+            if (key.equals(heroArtKey)) {
+                fadeHeroArt(HERO_ART_CROSSFADE_MS);
+                return;
+            }
         }
         heroArtKey = key;
         final int gen = ++heroArtGen;
@@ -2877,7 +2900,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void applyHeroArtBitmap(Bitmap next, boolean animActive) {
-        if (singlePassBackdrop) {
+        if (unifiedBackdrop()) {
             currentHeroArt = next;
             backdropArtVisible = next != null;
             renderSinglePassBackdrop();
@@ -2950,20 +2973,31 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         heroDotsDrawable.update(count, position, rtlAppGrid);
     }
 
-    private void initSinglePassBackdrop() {
+    private void initSinglePassBackdrop(boolean overlay) {
+        ensureBackdropBuffers(overlay);
+        backdropDrawable = new BackdropDrawable(!overlay);
+        if (overlay) {
+            ambient.setBackground(backdropDrawable);
+            ambient.setAlpha(1f);
+            ambient.setVisibility(View.VISIBLE);
+        } else {
+            root.setBackground(backdropDrawable);
+        }
+        renderSinglePassBackdrop();
+    }
+
+    private void ensureBackdropBuffers(boolean overlay) {
+        if (backdropBuffers != null && backdropCanvases != null) return;
         backdropBuffers = new Bitmap[]{
                 Bitmap.createBitmap(BACKDROP_W, BACKDROP_H, Bitmap.Config.ARGB_8888),
                 Bitmap.createBitmap(BACKDROP_W, BACKDROP_H, Bitmap.Config.ARGB_8888)
         };
-        backdropBuffers[0].setHasAlpha(false);
-        backdropBuffers[1].setHasAlpha(false);
+        backdropBuffers[0].setHasAlpha(overlay);
+        backdropBuffers[1].setHasAlpha(overlay);
         backdropCanvases = new Canvas[]{
                 new Canvas(backdropBuffers[0]),
                 new Canvas(backdropBuffers[1])
         };
-        backdropDrawable = new BackdropDrawable();
-        root.setBackground(backdropDrawable);
-        renderSinglePassBackdrop();
     }
 
     private void ensureAmbientMask() {
@@ -3025,10 +3059,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * opaque 240x135 texture (PixelFormat.OPAQUE, GL_BLEND disabled), cutting full-screen overdraw 3x.
      */
     private void renderSinglePassBackdrop() {
-        if (!singlePassBackdrop || backdropBuffers == null || backdropDrawable == null) return;
+        if (!unifiedBackdrop() || backdropDrawable == null) return;
+        ensureBackdropBuffers(singlePassOverlay);
+        if (backdropBuffers == null) return;
         int next = backdropIndex ^ 1;
         Canvas c = backdropCanvases[next];
-        c.drawColor(backdropBaseColor);
+        if (singlePassOverlay) {
+            c.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR);
+        } else {
+            c.drawColor(backdropBaseColor);
+        }
         if (cinematic && heroArtAlpha > 0f && backdropArtVisible
                 && currentHeroArt != null && !currentHeroArt.isRecycled()) {
             backdropArtPaint.setAlpha(Math.round(heroArtAlpha * 255f));
@@ -3078,7 +3118,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private static final class BackdropDrawable extends Drawable {
         private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Rect dst = new Rect();
+        private final boolean opaque;
         private Bitmap current;
+
+        BackdropDrawable(boolean opaque) {
+            this.opaque = opaque;
+        }
 
         void swap(Bitmap bmp) {
             current = bmp;
@@ -3108,7 +3153,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
         @Override
         public int getOpacity() {
-            return android.graphics.PixelFormat.OPAQUE;
+            return opaque ? android.graphics.PixelFormat.OPAQUE : android.graphics.PixelFormat.TRANSLUCENT;
         }
     }
 
@@ -3186,7 +3231,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * In single-pass mode, paints directly into the unified opaque backdrop without extra full-screen layers.
      */
     private void setAmbient(int color) {
-        if (singlePassBackdrop) {
+        if (unifiedBackdrop()) {
             if (color == ambientColor && backdropAmbientVisible) return;
             ambientColor = color;
             backdropAmbientVisible = true;
@@ -3259,9 +3304,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private void transitionAmbient(int color) {
         stopAmbientAnimation();
-        if (!singlePassBackdrop) ambient.animate().cancel();
-        if (singlePassBackdrop) {
-            // One 36 KB opaque texture swap on focus change (zero multi-frame glTexImage2D upload storm),
+        if (!unifiedBackdrop()) ambient.animate().cancel();
+        if (unifiedBackdrop()) {
+            // One 36 KB texture swap on focus change (zero multi-frame glTexImage2D / setTint storm),
             // leaving 100% of GPU bandwidth for 60fps GlassView + tile spring motion.
             setAmbient(color);
             return;
@@ -3312,7 +3357,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         heroShown = false;
         if (cinematic && heroArtAlpha > 0f) {
             showHeroArt(position);
-        } else if (singlePassBackdrop) {
+        } else if (unifiedBackdrop()) {
             if (backdropArtVisible) {
                 backdropArtVisible = false;
                 renderSinglePassBackdrop();
@@ -3324,12 +3369,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (!ambientGlow) return;
         if (!animations || reducedMotion || !Motion.animatorsEnabled()) {
             stopAmbientAnimation();
-            if (!singlePassBackdrop) ambient.animate().cancel();
+            if (!unifiedBackdrop()) ambient.animate().cancel();
             setAmbient(color);
-            if (!singlePassBackdrop) ambient.setAlpha(1f);
+            if (!unifiedBackdrop()) ambient.setAlpha(1f);
             return;
         }
-        if (singlePassBackdrop) {
+        if (unifiedBackdrop()) {
             if (advancedEffects) transitionAmbient(color);
             else setAmbient(color);
             return;
@@ -3359,25 +3404,25 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (!heroShown) return;
         stopAmbientAnimation();
         hero.animate().cancel();
-        if (!singlePassBackdrop) {
+        if (!unifiedBackdrop()) {
             ambient.animate().cancel();
             heroArt.animate().cancel();
         }
         heroShown = false;
-        if (singlePassBackdrop) {
+        if (unifiedBackdrop()) {
             backdropAmbientVisible = false;
             backdropArtVisible = false;
             renderSinglePassBackdrop();
         }
         if (animations && !reducedMotion) {
             hero.animate().alpha(0f).setDuration(160).start();
-            if (!singlePassBackdrop) {
+            if (!unifiedBackdrop()) {
                 if (ambientGlow) ambient.animate().alpha(0f).setDuration(300).start();
                 heroArt.animate().alpha(0f).setDuration(300).start();
             }
         } else {
             hero.setAlpha(0f);
-            if (!singlePassBackdrop) {
+            if (!unifiedBackdrop()) {
                 ambient.setAlpha(0f);
                 heroArt.setAlpha(0f);
             }
@@ -3400,15 +3445,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private volatile Handler statsBg;
 
     private void startStats() {
-        if (statsThread != null) return;
         stats.setVisibility(View.VISIBLE);
+        if (statsBg != null) return;
         cpuTotalPrev = -1;
         idlePrev = -1;
         procStatDead = false;
-        statsThread = new HandlerThread("stats");
-        statsThread.start();
-        // Each start gets its own handler, held by its task: stopStats on the main thread can clear the field
-        // at any moment without the reader tripping over it.
+        if (statsThread == null) {
+            statsThread = new HandlerThread("stats");
+            statsThread.start();
+        }
+        // Each run gets its own handler, held by its task: stopStats pauses callbacks without spawning/quitting
+        // an OS thread on every overlay/app switch; onDestroy quits the thread.
         Handler bg = new Handler(statsThread.getLooper());
         statsBg = bg;
         bg.post(new Runnable() {
@@ -3427,10 +3474,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void stopStats() {
-        if (statsThread == null) return;
+        if (statsBg == null) return;
         statsBg.removeCallbacksAndMessages(null);
-        statsThread.quit();
-        statsThread = null;
         statsBg = null;
         // Paused (the quick panel or an app on top): keep the last line on screen. Taking it away moved the grid up
         // under a glass highlight that stayed put.
@@ -3553,15 +3598,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         return Math.max(0, Math.min(100, busy));
     }
 
-    /** RAM usage as {used, total} in MB (MemInfo.usedOfTotalMb); null when /proc/meminfo cannot be read. */
+    /** RAM usage as {used, total} in MB (MemInfo.usedOfTotalMbFromFile); null when /proc/meminfo cannot be read. */
     private long[] memUsedOfTotalMb() {
-        java.util.List<String> lines = new java.util.ArrayList<>();
         try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/meminfo"))) {
-            for (String line; (line = r.readLine()) != null;) lines.add(line);
+            return MemInfo.usedOfTotalMbFromFile(r);
         } catch (IOException ignored) {
             return null;
         }
-        return MemInfo.usedOfTotalMb(lines);
     }
 
     private static String readFirstLine(String path) {
