@@ -79,10 +79,10 @@ final class ModuleCardController {
         identityView.setTextColor(palette.textMuted);
         TextView keep = panel.findViewById(R.id.btnKeep);
         TextView show = panel.findViewById(R.id.btnShow);
-        keep.setBackground(AppleTvUi.tileDrawable(host, palette));
-        keep.setTextColor(AppleTvUi.tileTextColors(palette));
-        show.setBackground(AppleTvUi.tileDrawable(host, palette));
-        show.setTextColor(AppleTvUi.tileTextColors(palette));
+        keep.setBackground(AppleTvUi.actionButtonDrawable(host, palette));
+        keep.setTextColor(AppleTvUi.rowTitleColors(palette));
+        show.setBackground(AppleTvUi.actionButtonDrawable(host, palette));
+        show.setTextColor(AppleTvUi.rowTitleColors(palette));
         AppleTvUi.attachRowFocus(keep, host.animations, host.reducedMotion, null);
         AppleTvUi.attachRowFocus(show, host.animations, host.reducedMotion, null);
         if (rtl) {
@@ -190,10 +190,11 @@ final class ModuleCardController {
             TextView digestView = row.findViewById(R.id.digest);
             digestView.setText(Cards.longDigest(card.digest));
             AppleTvUi.applyPopupRowVisual(host, row, titleView, stateView, null, palette);
-            app.setTextColor(AppleTvUi.tileSubColors(palette));
-            pkgView.setTextColor(AppleTvUi.tileSubColors(palette));
-            digestView.setTextColor(AppleTvUi.tileSubColors(palette));
-            AppleTvUi.attachRowFocus(row, host.animations, host.reducedMotion, null);
+            AppleTvUi.attachRowFocus(row, host.animations, host.reducedMotion,
+                    Motion.POPUP_ROW_FOCUS_SCALE, Motion.POPUP_ROW_FOCUS_MS, null);
+            app.setTextColor(AppleTvUi.rowValueColors(palette));
+            pkgView.setTextColor(AppleTvUi.rowValueColors(palette));
+            digestView.setTextColor(AppleTvUi.rowValueColors(palette));
             final String pkg = card.pkg;
             row.setOnClickListener(v -> CardFeature.run(() -> {
                 Cards.Card now = cardFor(host, pkg);

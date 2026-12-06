@@ -1,10 +1,10 @@
-# CleanYourTV for Haier MatrixTV (v8.2)
+# CleanYourTV for Haier MatrixTV (v8.3 — Native Blue)
 
-This is Emmanuel J Joseph’s fork of [Gathin’s CleanYourTV](https://github.com/Gathin23/cleanyourtv) (full credit to [@Gathin23](https://github.com/Gathin23) for the original launcher, debloat tools, safety architecture, and TV compatibility list). The upstream project provides the launcher, device lists and tools for configuring Android TV over ADB. This fork adapts launcher navigation, remote-button handling, tvOS 27 Light/Dark/Automatic styling, Apple TV–inspired motion, and Quick Settings for the 55-inch Haier MatrixTV DE running Android 14 (`mt5896`).
+This is Emmanuel J Joseph’s fork of [Gathin’s CleanYourTV](https://github.com/Gathin23/cleanyourtv) (full credit to [@Gathin23](https://github.com/Gathin23) for the original launcher, debloat tools, safety architecture, and TV compatibility list). The upstream project provides the launcher, device lists and tools for configuring Android TV over ADB. This fork adapts launcher navigation, remote-button handling, the classic `v8.2` frosted-glass Home Screen paired with **Native Blue** Dark/Light/Automatic Settings, Haier-style sliders, single-column Quick Settings, and smooth hardware-friendly motion for the 55-inch Haier MatrixTV DE running Android 14 (`mt5896`).
 
 This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Android manifest](launcher/app/src/main/AndroidManifest.xml) declares the `INTERNET` permission solely for the on-demand [wallpaper transfer service](launcher/app/src/main/java/com/gathin/tvhome/WallpaperSyncService.java).
 
-> **Download:** [tvhome-v8.2-release.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.2/tvhome-v8.2-release.apk) ([v8.2 Release Notes](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.2))
+> **Download (`v8.3`):** [tvhome-v8.3-release.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.3/tvhome-v8.3-release.apk) (`718,585` bytes · [GitHub Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.3) · [Release Notes](V8_3_RELEASE_NOTES.md)) · Earlier [v8.2 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.2)
 
 ## What changes on the Haier remote
 

@@ -6,13 +6,11 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:background="@drawable/glass_panel"
-    android:clipChildren="false"
-    android:clipToPadding="false"
     android:paddingStart="26dp"
     android:paddingEnd="26dp"
     android:paddingTop="22dp"
     android:paddingBottom="20dp"
-    android:elevation="0dp">
+    android:elevation="12dp">
 
     <TextView
         android:id="@+id/title"

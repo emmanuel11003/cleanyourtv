@@ -11,8 +11,8 @@ import java.time.ZoneId;
 import java.util.Locale;
 
 /**
- * Single source of truth for CleanYourTV v8.2 tvOS 27 appearance palettes (Light, Dark, Automatic,
- * and Reduce Transparency opaque modes), spacing/typography tokens, home grid sizing presets,
+ * Single source of truth for CleanYourTV v8.3 Native Blue palettes (Dark, Light, Automatic,
+ * and Reduce Transparency opaque modes), spacing/shape tokens, home grid sizing presets,
  * local sunrise/sunset day-night resolution, and dynamic installed package version labels.
  *
  * All core resolution helpers are pure Java so they run directly in plain JVM unit tests.
@@ -32,14 +32,21 @@ final class TvOsTheme {
     static final int DEFAULT_SUNRISE_MIN = 7 * 60;   // 07:00 local time
     static final int DEFAULT_SUNSET_MIN = 19 * 60;   // 19:00 local time
 
-    // Shared tvOS 27 geometry & motion constants (defined once)
-    static final int PANEL_RADIUS_DP = 24;
-    static final int DIALOG_RADIUS_DP = 24;
+    // Shared Native Blue global shape & spacing constants (defined once)
+    static final int PANEL_RADIUS_DP = 22;
+    static final int SETTINGS_PANEL_RADIUS_DP = 20;
+    static final int DIALOG_RADIUS_DP = 18;
+    static final int POPUP_RADIUS_DP = 18;
     static final int GROUP_RADIUS_DP = 16;
-    static final int ROW_RADIUS_DP = 14;
-    static final int TILE_RADIUS_DP = 16;
+    static final int HOME_INFO_RADIUS_DP = 24;
+    static final int DOCK_RADIUS_DP = 26;
+    static final int ROW_RADIUS_DP = 12;
+    static final int TILE_RADIUS_DP = 12;
+    static final int SEARCH_RADIUS_DP = 12;
+    static final int NOTIFICATION_RADIUS_DP = 12;
+    static final int ACTION_RADIUS_DP = 10;
     static final int PILL_RADIUS_DP = 21;
-    static final int MIN_ROW_HEIGHT_DP = 40;
+    static final int MIN_ROW_HEIGHT_DP = 48;
     static final float ROW_FOCUS_SCALE = 1.02f;
 
     static final class Palette {
@@ -65,6 +72,7 @@ final class TvOsTheme {
         final int rowBorder;
         final int rowFocusFill;
         final int rowFocusBorder;
+        final int cardPressed;
 
         final int tileTop;
         final int tileBottom;
@@ -73,16 +81,26 @@ final class TvOsTheme {
         final int textPrimary;
         final int textSecondary;
         final int textMuted;
+        final int textDisabled;
         final int textFocused;
         final int textFocusedSecondary;
 
+        final int iconPrimary;
+        final int iconSecondary;
+
         final int accent;
+        final int secondaryAccent;
         final int accentFill;
         final int accentFocusFill;
         final int accentOnFill;
 
         final int switchOnTrack;
         final int switchOffTrack;
+
+        final int sliderTrack;
+        final int sliderFill;
+        final int sliderFocusedTrack;
+        final int sliderFocusedFill;
 
         final int pillTop;
         final int pillBottom;
@@ -104,22 +122,28 @@ final class TvOsTheme {
         final int statusOk;
         final int statusWarn;
         final int statusErr;
+        final int destructiveRest;
+        final int destructiveFocused;
 
         private Palette(
                 int id, boolean light, boolean opaque,
                 int screenBgTop, int screenBgBottom, int scrimColor,
                 int panelTop, int panelBottom, int panelBorder, int panelSpecular,
                 int groupBg, int groupBorder, int dividerColor,
-                int rowTop, int rowBottom, int rowBorder, int rowFocusFill, int rowFocusBorder,
+                int rowTop, int rowBottom, int rowBorder, int rowFocusFill, int rowFocusBorder, int cardPressed,
                 int tileTop, int tileBottom, int tileBorder,
-                int textPrimary, int textSecondary, int textMuted, int textFocused, int textFocusedSecondary,
-                int accent, int accentFill, int accentFocusFill, int accentOnFill,
+                int textPrimary, int textSecondary, int textMuted, int textDisabled,
+                int textFocused, int textFocusedSecondary,
+                int iconPrimary, int iconSecondary,
+                int accent, int secondaryAccent, int accentFill, int accentFocusFill, int accentOnFill,
                 int switchOnTrack, int switchOffTrack,
+                int sliderTrack, int sliderFill, int sliderFocusedTrack, int sliderFocusedFill,
                 int pillTop, int pillBottom, int pillBorder, int pillFocusFill, int pillFocusBorder,
                 int pillTextRest, int pillTextFocused,
                 int dockTop, int dockBottom, int dockBorder, int dockContrastBorder,
                 int glassRimColor, int glassContrastRingColor, int glassGlowAlpha,
-                int statusOk, int statusWarn, int statusErr) {
+                int statusOk, int statusWarn, int statusErr,
+                int destructiveRest, int destructiveFocused) {
             this.id = id;
             this.light = light;
             this.opaque = opaque;
@@ -138,20 +162,29 @@ final class TvOsTheme {
             this.rowBorder = rowBorder;
             this.rowFocusFill = rowFocusFill;
             this.rowFocusBorder = rowFocusBorder;
+            this.cardPressed = cardPressed;
             this.tileTop = tileTop;
             this.tileBottom = tileBottom;
             this.tileBorder = tileBorder;
             this.textPrimary = textPrimary;
             this.textSecondary = textSecondary;
             this.textMuted = textMuted;
+            this.textDisabled = textDisabled;
             this.textFocused = textFocused;
             this.textFocusedSecondary = textFocusedSecondary;
+            this.iconPrimary = iconPrimary;
+            this.iconSecondary = iconSecondary;
             this.accent = accent;
+            this.secondaryAccent = secondaryAccent;
             this.accentFill = accentFill;
             this.accentFocusFill = accentFocusFill;
             this.accentOnFill = accentOnFill;
             this.switchOnTrack = switchOnTrack;
             this.switchOffTrack = switchOffTrack;
+            this.sliderTrack = sliderTrack;
+            this.sliderFill = sliderFill;
+            this.sliderFocusedTrack = sliderFocusedTrack;
+            this.sliderFocusedFill = sliderFocusedFill;
             this.pillTop = pillTop;
             this.pillBottom = pillBottom;
             this.pillBorder = pillBorder;
@@ -169,79 +202,97 @@ final class TvOsTheme {
             this.statusOk = statusOk;
             this.statusWarn = statusWarn;
             this.statusErr = statusErr;
+            this.destructiveRest = destructiveRest;
+            this.destructiveFocused = destructiveFocused;
         }
     }
 
-    /** tvOS 27 Dark Liquid Glass. */
+    /** Native Blue Default Dark theme (deep navy panels + slate-blue cards + pale ice-blue focus). */
     static final Palette DARK_GLASS = new Palette(
             0, false, false,
-            0xFF13161E, 0xFF0A0C12, 0xB806080E,
-            0xE6181C26, 0xE011141C, 0x3AFFFFFF, 0x48FFFFFF,
-            0x18FFFFFF, 0x22FFFFFF, 0x20FFFFFF,
-            0x1EFFFFFF, 0x12FFFFFF, 0x26FFFFFF, 0xF8FFFFFF, 0xFFFFFFFF,
-            0x22FFFFFF, 0x14FFFFFF, 0x28FFFFFF,
-            0xFFF4F6FA, 0xFFB0B7C6, 0xFF8C94A6, 0xFF10131A, 0xFF424A5C,
-            0xFF7CB4FF, 0xFF2858C8, 0xFF3E78FF, 0xFFFFFFFF,
-            0xFF30D158, 0x42FFFFFF,
+            0xFF081827, 0xFF081827, 0x8A040E18,
+            0xF20C2035, 0xF20C2035, 0x5542647E, 0x22B9F3FF,
+            0xFF102A43, 0xFF294760, 0xFF294760,
+            0xFF1C3953, 0xFF1C3953, 0x3342647E, 0xFFB9F3FF, 0xFFB9F3FF, 0xFF98DCEB,
+            0xFF1C3953, 0xFF19364E, 0x3342647E,
+            0xFFF5F9FF, 0xFFAFC9DD, 0xFF829CAE, 0xFF829CAE,
+            0xFF082D3B, 0xFF123C4D,
+            0xFFE4F5FF, 0xFFB5D9EE,
+            0xFFB9F3FF, 0xFF70D9F0, 0xFF224B68, 0xFFB9F3FF, 0xFFF5F9FF,
+            0xFF83E8FA, 0xFF456279,
+            0xFF345772, 0xFFC0F5FF, 0xFF6CC5D9, 0xFF082D3B,
             0x30FFFFFF, 0x16FFFFFF, 0x40FFFFFF, 0xF8FFFFFF, 0xFFFFFFFF,
             0xFFF6F7FB, 0xFF10131A,
             0x28FFFFFF, 0x10FFFFFF, 0x3EFFFFFF, 0x33000000,
             0xE8FFFFFF, 0x8A050810, 0x36,
-            0xFF4CD964, 0xFFFFB340, 0xFFFF6961
+            0xFF7CE2B3, 0xFFFFD38C, 0xFFFFADAD,
+            0xFFFFADAD, 0xFF6B141C
     );
 
-    /** tvOS 27 Dark Reduce Transparency (high-contrast opaque surfaces). */
+    /** Native Blue Dark Reduce Transparency (high-contrast opaque navy surfaces). */
     static final Palette DARK_OPAQUE = new Palette(
             1, false, true,
-            0xFF0C0E14, 0xFF080A0F, 0xEB05070B,
-            0xFF151923, 0xFF10131B, 0x62FFFFFF, 0x70FFFFFF,
-            0xFF191D28, 0x44FFFFFF, 0x38FFFFFF,
-            0xFF1F2430, 0xFF1B1F2A, 0x4AFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
-            0xFF222836, 0xFF1D222E, 0x4EFFFFFF,
-            0xFFFFFFFF, 0xFFD4DAE6, 0xFFADB5C6, 0xFF0A0D12, 0xFF2E3545,
-            0xFF8CC0FF, 0xFF2352C4, 0xFF4482FF, 0xFFFFFFFF,
-            0xFF34D85E, 0x66FFFFFF,
+            0xFF081827, 0xFF081827, 0xE0040E18,
+            0xFF0C2035, 0xFF0C2035, 0xFF42647E, 0x33B9F3FF,
+            0xFF102A43, 0xFF42647E, 0xFF294760,
+            0xFF1C3953, 0xFF1C3953, 0x8842647E, 0xFFB9F3FF, 0xFFB9F3FF, 0xFF98DCEB,
+            0xFF1C3953, 0xFF19364E, 0x8842647E,
+            0xFFF5F9FF, 0xFFAFC9DD, 0xFF829CAE, 0xFF829CAE,
+            0xFF082D3B, 0xFF123C4D,
+            0xFFE4F5FF, 0xFFB5D9EE,
+            0xFFB9F3FF, 0xFF70D9F0, 0xFF224B68, 0xFFB9F3FF, 0xFFF5F9FF,
+            0xFF83E8FA, 0xFF456279,
+            0xFF345772, 0xFFC0F5FF, 0xFF6CC5D9, 0xFF082D3B,
             0xFF232836, 0xFF1C212D, 0x66FFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
             0xFFFFFFFF, 0xFF0A0D12,
             0xFF181C26, 0xFF12151E, 0x5CFFFFFF, 0x88000000,
             0xFFFFFFFF, 0xBA000000, 0x26,
-            0xFF4CD964, 0xFFFFB340, 0xFFFF6961
+            0xFF7CE2B3, 0xFFFFD38C, 0xFFFFADAD,
+            0xFFFFADAD, 0xFF6B141C
     );
 
-    /** tvOS 27 Light Liquid Glass. */
+    /** Native Blue Light theme. */
     static final Palette LIGHT_GLASS = new Palette(
             2, true, false,
-            0xFFEEF1F7, 0xFFDFE5EF, 0x6E0F1624,
-            0xF7F8FAFD, 0xF3ECEFF7, 0x300D1420, 0xD8FFFFFF,
-            0xA8FFFFFF, 0x200D1420, 0x1E0D1420,
-            0xAEFFFFFF, 0x88FFFFFF, 0x220D1420, 0xFFFFFFFF, 0xB8007AFF,
-            0xB8FFFFFF, 0x90FFFFFF, 0x240D1420,
-            0xFF11151F, 0xFF4C5568, 0xFF667085, 0xFF0A0E17, 0xFF2B3548,
-            0xFF0066E5, 0xFF0066E5, 0xFF0051CC, 0xFFFFFFFF,
-            0xFF28B84E, 0x330D1420,
+            0xFFEDF7FC, 0xFFEDF7FC, 0x66081827,
+            0xF5E1F1F9, 0xF5E1F1F9, 0x55135879, 0xAAFFFFFF,
+            0xFFF5FBFF, 0xFFB7D7E7, 0xFFB7D7E7,
+            0xFFD5EAF5, 0xFFD5EAF5, 0x44135879, 0xFF135879, 0xFF135879, 0xFF1B6B91,
+            0xFFD5EAF5, 0xFFCDE5F2, 0x44135879,
+            0xFF102D40, 0xFF41657A, 0xFF5A7D91, 0xFF7B99AA,
+            0xFFFFFFFF, 0xFFD5EFFA,
+            0xFF102D40, 0xFF41657A,
+            0xFF126E91, 0xFF187DA0, 0xFF126E91, 0xFF135879, 0xFFFFFFFF,
+            0xFF187DA0, 0xFF9ABED1,
+            0xFFB7D7E7, 0xFF187DA0, 0xFF2B779A, 0xFFB9F3FF,
             0xB4FFFFFF, 0x88FFFFFF, 0x320D1420, 0xFFFFFFFF, 0xCC0D1420,
             0xFF121722, 0xFF0A0E17,
             0x9CFFFFFF, 0x72FFFFFF, 0xCCFFFFFF, 0x2C0D1420,
             0xFFFFFFFF, 0xB80A1220, 0x3A,
-            0xFF1E9E46, 0xFFD97706, 0xFFD92D20
+            0xFF1E8E5A, 0xFFC27803, 0xFFC83232,
+            0xFFC83232, 0xFFFFD6D6
     );
 
-    /** tvOS 27 Light Reduce Transparency (high-contrast opaque light surfaces). */
+    /** Native Blue Light Reduce Transparency (high-contrast opaque light surfaces). */
     static final Palette LIGHT_OPAQUE = new Palette(
             3, true, true,
-            0xFFE9EDF4, 0xFFDCE2EC, 0xCC0E131E,
-            0xFFF7F9FC, 0xFFECEFF6, 0x520D1420, 0xFFFFFFFF,
-            0xFFFFFFFF, 0x3A0D1420, 0x300D1420,
-            0xFFE3E8F1, 0xFFDCE2EC, 0x3E0D1420, 0xFF141923, 0xFF0066E5,
-            0xFFE5EAF3, 0xFFDDE3EE, 0x400D1420,
-            0xFF0E131D, 0xFF3E4658, 0xFF535D70, 0xFFFFFFFF, 0xFFD6DCE8,
-            0xFF0058CC, 0xFF0058CC, 0xFF0044A3, 0xFFFFFFFF,
-            0xFF1FA643, 0x4D0D1420,
+            0xFFEDF7FC, 0xFFEDF7FC, 0xCC081827,
+            0xFFE1F1F9, 0xFFE1F1F9, 0x88135879, 0xFFFFFFFF,
+            0xFFF5FBFF, 0xFF8AB5CA, 0xFFB7D7E7,
+            0xFFD5EAF5, 0xFFD5EAF5, 0x66135879, 0xFF135879, 0xFF135879, 0xFF1B6B91,
+            0xFFD5EAF5, 0xFFCDE5F2, 0x66135879,
+            0xFF102D40, 0xFF41657A, 0xFF5A7D91, 0xFF7B99AA,
+            0xFFFFFFFF, 0xFFD5EFFA,
+            0xFF102D40, 0xFF41657A,
+            0xFF126E91, 0xFF187DA0, 0xFF126E91, 0xFF135879, 0xFFFFFFFF,
+            0xFF187DA0, 0xFF9ABED1,
+            0xFFB7D7E7, 0xFF187DA0, 0xFF2B779A, 0xFFB9F3FF,
             0xFFF1F4F9, 0xFFE3E8F1, 0x520D1420, 0xFF141923, 0xFF141923,
             0xFF0E131D, 0xFFFFFFFF,
             0xFFF0F3F8, 0xFFE4E9F2, 0x520D1420, 0x660D1420,
             0xFFFFFFFF, 0xDD0A101C, 0x26,
-            0xFF15803D, 0xFFB45309, 0xFFB91C1C
+            0xFF1E8E5A, 0xFFC27803, 0xFFC83232,
+            0xFFC83232, 0xFFFFD6D6
     );
 
     private static LocalDate cachedSunDay;
@@ -369,6 +420,10 @@ final class TvOsTheme {
     static String formatVersionFull(String versionName, long versionCode) {
         String shortLabel = formatVersionShort(versionName);
         return versionCode > 0 ? "CleanYourTV " + shortLabel + " (" + versionCode + ")" : "CleanYourTV " + shortLabel;
+    }
+
+    static String formatReleaseName(String versionName) {
+        return "CleanYourTV " + formatVersionShort(versionName) + " \u2014 Native Blue";
     }
 
     /** Reads installed versionName dynamically from PackageManager metadata. */

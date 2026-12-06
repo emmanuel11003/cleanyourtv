@@ -21,12 +21,13 @@ public final class DeviceHeroView extends View {
     private final Paint topPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint subTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final RectF shadowRect = new RectF();
     private final RectF skirtRect = new RectF();
     private final RectF topRect = new RectF();
     private float cornerRadius;
-    private float textX, textY;
+    private float textX, textY, subTextY;
     private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
 
     public DeviceHeroView(Context context) {
@@ -40,6 +41,10 @@ public final class DeviceHeroView extends View {
         textPaint.setColor(0xFF9095A1);
         textPaint.setTypeface(AppleTvUi.sansMedium());
         textPaint.setLetterSpacing(0.015f);
+        subTextPaint.setTextAlign(Paint.Align.CENTER);
+        subTextPaint.setColor(0xFF7090A6);
+        subTextPaint.setTypeface(AppleTvUi.sansRegular());
+        subTextPaint.setLetterSpacing(0.04f);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         // Cache vector box on a GPU texture so D-pad focus moves never re-shade the gradients on mt5896.
         setLayerType(LAYER_TYPE_HARDWARE, null);
@@ -64,7 +69,7 @@ public final class DeviceHeroView extends View {
         float side = Math.min(w * 0.68f, h * 0.68f);
         float left = (w - side) * 0.5f;
         float top = (h - side) * 0.48f;
-        cornerRadius = side * 0.22f;
+        cornerRadius = side * 0.18f;
 
         topRect.set(left, top, left + side, top + side);
         float depth = side * 0.08f;
@@ -78,22 +83,22 @@ public final class DeviceHeroView extends View {
         boolean light = palette.light;
         shadowPaint.setShader(new RadialGradient(
                 shadowRect.centerX(), shadowRect.centerY(), Math.max(1f, shadowRadius),
-                light ? new int[]{0x420D1420, 0x1A0D1420, 0x000D1420}
-                      : new int[]{0xB0040507, 0x5506070A, 0x0007080B},
+                light ? new int[]{0x38081827, 0x16081827, 0x00081827}
+                      : new int[]{0xB0040E18, 0x55061422, 0x00081827},
                 new float[]{0.32f, 0.68f, 0.96f},
                 Shader.TileMode.CLAMP));
 
         skirtPaint.setShader(new LinearGradient(
                 skirtRect.left, skirtRect.top, skirtRect.right, skirtRect.bottom,
-                light ? new int[]{0xFFB7C0CF, 0xFFCBD3E0, 0xFFAEB8C8}
-                      : new int[]{0xFF0A0B0E, 0xFF16181E, 0xFF090A0D},
+                light ? new int[]{0xFF9EC4D8, 0xFFCDE5F2, 0xFF9EC4D8}
+                      : new int[]{0xFF061320, 0xFF102A43, 0xFF061320},
                 new float[]{0f, 0.5f, 1f},
                 Shader.TileMode.CLAMP));
 
         topPaint.setShader(new LinearGradient(
                 topRect.left, topRect.top, topRect.right, topRect.bottom,
-                light ? new int[]{0xFFFFFFFF, 0xFFEAEFF7, 0xFFD9E0EC}
-                      : new int[]{0xFF33363F, 0xFF23262D, 0xFF191B21},
+                light ? new int[]{0xFFF5FBFF, 0xFFE1F1F9, 0xFFD5EAF5}
+                      : new int[]{0xFF224B68, 0xFF1C3953, 0xFF0C2035},
                 new float[]{0f, 0.55f, 1f},
                 Shader.TileMode.CLAMP));
 
@@ -101,16 +106,20 @@ public final class DeviceHeroView extends View {
         rimPaint.setStrokeWidth(Math.max(1f, 1.25f * d));
         rimPaint.setShader(new LinearGradient(
                 topRect.left, topRect.top, topRect.right, topRect.bottom,
-                light ? new int[]{0xFFFFFFFF, 0x88FFFFFF, 0x220D1420}
-                      : new int[]{0x66FFFFFF, 0x22FFFFFF, 0x10000000},
+                light ? new int[]{0xFFFFFFFF, 0x88135879, 0x22081827}
+                      : new int[]{0x66B9F3FF, 0x3342647E, 0x10000000},
                 new float[]{0f, 0.5f, 1f},
                 Shader.TileMode.CLAMP));
 
-        textPaint.setColor(light ? 0xFF4D5668 : 0xFF9095A1);
-        textPaint.setTextSize(side * 0.105f);
+        textPaint.setColor(light ? 0xFF126E91 : 0xFFE4F5FF);
+        textPaint.setTextSize(side * 0.115f);
         Paint.FontMetrics fm = textPaint.getFontMetrics();
+        subTextPaint.setColor(light ? 0xFF41657A : 0xFF829CAE);
+        subTextPaint.setTextSize(side * 0.068f);
+        Paint.FontMetrics sfm = subTextPaint.getFontMetrics();
         textX = topRect.centerX();
-        textY = topRect.centerY() - (fm.ascent + fm.descent) * 0.5f;
+        textY = topRect.centerY() - side * 0.03f - (fm.ascent + fm.descent) * 0.5f;
+        subTextY = topRect.centerY() + side * 0.085f - (sfm.ascent + sfm.descent) * 0.5f;
     }
 
     @Override
@@ -121,5 +130,6 @@ public final class DeviceHeroView extends View {
         canvas.drawRoundRect(topRect, cornerRadius, cornerRadius, topPaint);
         canvas.drawRoundRect(topRect, cornerRadius, cornerRadius, rimPaint);
         canvas.drawText("CleanYourTV", textX, textY, textPaint);
+        canvas.drawText("v8.3 \u00b7 Native Blue", textX, subTextY, subTextPaint);
     }
 }

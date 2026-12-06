@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
@@ -112,16 +113,16 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
 
         panel = new FrameLayout(this);
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
-                dp(316), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END | Gravity.CENTER_VERTICAL);
+                dp(326), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END | Gravity.CENTER_VERTICAL);
         panelLp.topMargin = dp(18);
         panelLp.bottomMargin = dp(18);
         panelLp.setMarginEnd(dp(24));
         panel.setLayoutParams(panelLp);
         panel.setBackground(AppleTvUi.panelDrawable(this, palette));
-        panel.setPaddingRelative(dp(12), dp(16), dp(12), dp(14));
+        panel.setPaddingRelative(dp(14), dp(16), dp(14), dp(14));
         panel.setClipChildren(true);
         panel.setClipToPadding(true);
-        panel.setElevation(0f);
+        panel.setElevation(dp(6));
         panel.setOnClickListener(v -> {});
         panel.setFocusable(false);
         scrim.addView(panel);
@@ -190,70 +191,67 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         LinearLayout header = new LinearLayout(this);
         LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        headerLp.setMarginStart(dp(6));
-        headerLp.setMarginEnd(dp(6));
+        headerLp.setMarginStart(dp(4));
+        headerLp.setMarginEnd(dp(4));
         header.setLayoutParams(headerLp);
         header.setOrientation(LinearLayout.VERTICAL);
+        header.setGravity(Gravity.CENTER_HORIZONTAL);
         header.setClipChildren(false);
         header.setClipToPadding(false);
 
+        TextView title = new TextView(this);
+        title.setText(R.string.tile_notifications);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f);
+        title.setTextColor(palette.textPrimary);
+        title.setTypeface(AppleTvUi.sansMedium());
+        title.setGravity(Gravity.CENTER);
+        title.setIncludeFontPadding(false);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        header.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         TextView date = new TextView(this);
-        date.setText(DateFormat.getDateInstance(DateFormat.FULL).format(new Date()).toUpperCase(Locale.getDefault()));
-        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        date.setTextColor(palette.accent);
-        date.setLetterSpacing(0.08f);
+        date.setText(DateFormat.getDateInstance(DateFormat.MEDIUM).format(new Date()));
+        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        date.setTextColor(palette.textSecondary);
         date.setTypeface(AppleTvUi.sansRegular());
+        date.setGravity(Gravity.CENTER);
+        date.setIncludeFontPadding(false);
         date.setSingleLine(true);
         date.setEllipsize(TextUtils.TruncateAt.END);
-        header.addView(date, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        RelativeLayout titleRow = new RelativeLayout(this);
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = dp(4);
-        titleRow.setLayoutParams(rowLp);
-        titleRow.setClipChildren(false);
-        titleRow.setClipToPadding(false);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dLp.topMargin = dp(3);
+        header.addView(date, dLp);
 
         clearAllBtn = new TextView(this);
         clearAllBtn.setId(View.generateViewId());
         clearAllBtn.setText("Clear all");
-        clearAllBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        clearAllBtn.setTextColor(AppleTvUi.tileTextColors(palette));
-        clearAllBtn.setTypeface(AppleTvUi.sansRegular());
-        clearAllBtn.setBackground(AppleTvUi.tileDrawable(this, palette));
+        clearAllBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        clearAllBtn.setTextColor(AppleTvUi.rowTitleColors(palette));
+        clearAllBtn.setTypeface(AppleTvUi.sansMedium());
+        clearAllBtn.setBackground(AppleTvUi.actionButtonDrawable(this, palette));
         clearAllBtn.setPaddingRelative(dp(12), dp(6), dp(12), dp(6));
         clearAllBtn.setFocusable(true);
         clearAllBtn.setClickable(true);
         clearAllBtn.setVisibility(View.GONE);
-        Motion.attachSmoothFocus(clearAllBtn, animateTransitions, 1.045f);
+        Motion.attachSmoothFocus(clearAllBtn, animateTransitions, Motion.ROW_FOCUS_SCALE);
         clearAllBtn.setOnClickListener(v -> {
             GuardRevival.dismissAll();
             closeWithMorph();
         });
-        RelativeLayout.LayoutParams btnLp = new RelativeLayout.LayoutParams(
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btnLp.addRule(RelativeLayout.ALIGN_PARENT_END);
-        btnLp.addRule(RelativeLayout.CENTER_VERTICAL);
-        titleRow.addView(clearAllBtn, btnLp);
+        btnLp.topMargin = dp(8);
+        header.addView(clearAllBtn, btnLp);
 
-        TextView title = new TextView(this);
-        title.setText(R.string.tile_notifications);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
-        title.setTextColor(palette.textPrimary);
-        title.setTypeface(sansLight());
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        RelativeLayout.LayoutParams tLp = new RelativeLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tLp.addRule(RelativeLayout.ALIGN_PARENT_START);
-        tLp.addRule(RelativeLayout.START_OF, clearAllBtn.getId());
-        tLp.addRule(RelativeLayout.CENTER_VERTICAL);
-        tLp.setMarginEnd(dp(8));
-        titleRow.addView(title, tLp);
-
-        header.addView(titleRow);
+        View divider = new View(this);
+        divider.setBackgroundColor(palette.dividerColor);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(density)));
+        divLp.topMargin = dp(10);
+        header.addView(divider, divLp);
         return header;
     }
 
@@ -263,7 +261,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         box.setGravity(Gravity.CENTER);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPaddingRelative(dp(6), dp(4), dp(6), dp(4));
+        box.setPaddingRelative(dp(4), dp(4), dp(4), dp(4));
         box.setClipChildren(false);
         box.setClipToPadding(false);
 
@@ -271,8 +269,9 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         card.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setBackground(AppleTvUi.tileDrawable(this, palette));
-        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setPadding(dp(16), dp(18), dp(16), dp(18));
         card.setFocusable(true);
         card.setClickable(true);
         Motion.attachSmoothFocus(card, animateTransitions, 1.03f);
@@ -285,18 +284,29 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
             finish();
         });
 
+        ImageView bell = new ImageView(this);
+        bell.setImageResource(R.drawable.ic_notifications);
+        bell.setImageTintList(AppleTvUi.tileIconColors(palette));
+        bell.setImageTintMode(PorterDuff.Mode.SRC_IN);
+        bell.setDuplicateParentStateEnabled(true);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(28), dp(28));
+        bLp.bottomMargin = dp(10);
+        card.addView(bell, bLp);
+
         TextView head = new TextView(this);
         head.setText("Notification access is off");
-        head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         head.setTextColor(AppleTvUi.tileTextColors(palette));
-        head.setTypeface(AppleTvUi.sansRegular());
+        head.setTypeface(AppleTvUi.sansMedium());
+        head.setGravity(Gravity.CENTER);
         head.setDuplicateParentStateEnabled(true);
         card.addView(head);
 
         TextView sub = new TextView(this);
         sub.setText("Press OK to grant access in Settings");
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         sub.setTextColor(AppleTvUi.tileSubColors(palette));
+        sub.setGravity(Gravity.CENTER);
         sub.setDuplicateParentStateEnabled(true);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -333,17 +343,32 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
     }
 
     private View buildFooter() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        boxLp.setMarginStart(dp(4));
+        boxLp.setMarginEnd(dp(4));
+        box.setLayoutParams(boxLp);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(palette.dividerColor);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(density)));
+        dLp.topMargin = dp(6);
+        dLp.bottomMargin = dp(8);
+        box.addView(divider, dLp);
+
         TextView footer = new TextView(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(8);
-        lp.setMarginStart(dp(6));
-        footer.setLayoutParams(lp);
         footer.setText("Notification Center");
-        footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         footer.setTextColor(palette.textMuted);
         footer.setTypeface(AppleTvUi.sansRegular());
-        return footer;
+        footer.setGravity(Gravity.CENTER);
+        box.addView(footer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return box;
     }
 
     @Override
@@ -499,7 +524,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         row.setPadding(dp(12), dp(10), dp(12), dp(10));
         row.setFocusable(true);
         row.setClickable(true);
-        Motion.attachSmoothFocus(row, animateTransitions, 1.018f);
+        Motion.attachSmoothFocus(row, animateTransitions, Motion.QS_ROW_FOCUS_SCALE);
 
         ImageView iconView = new ImageView(this);
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(28), dp(28));

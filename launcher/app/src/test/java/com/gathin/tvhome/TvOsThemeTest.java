@@ -14,7 +14,7 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Pure-JVM unit tests for CleanYourTV v8.2 tvOS 27 theme resolution, Home screen sizing presets,
+ * Pure-JVM unit tests for CleanYourTV v8.3 Native Blue theme resolution, Home screen sizing presets,
  * dynamic version formatting, theme-reset coverage, and large-catalog Spotlight performance.
  */
 public class TvOsThemeTest {
@@ -68,7 +68,16 @@ public class TvOsThemeTest {
             assertTrue("Contrast ring alpha too low for palette " + p.id, ringAlpha >= 0x80);
             assertNotEquals(p.textFocused, p.rowFocusFill);
             assertNotEquals(p.textPrimary, p.rowTop);
+            assertNotEquals(p.sliderFill, p.sliderTrack);
+            assertNotEquals(p.sliderFocusedFill, p.sliderFocusedTrack);
+            assertNotEquals(p.destructiveFocused, p.destructiveRest);
         }
+        assertEquals(22, TvOsTheme.PANEL_RADIUS_DP);
+        assertEquals(20, TvOsTheme.SETTINGS_PANEL_RADIUS_DP);
+        assertEquals(18, TvOsTheme.DIALOG_RADIUS_DP);
+        assertEquals(18, TvOsTheme.POPUP_RADIUS_DP);
+        assertEquals(12, TvOsTheme.ROW_RADIUS_DP);
+        assertEquals(10, TvOsTheme.ACTION_RADIUS_DP);
         assertEquals(4, ids.size());
         assertFalse(TvOsTheme.DARK_GLASS.light);
         assertFalse(TvOsTheme.DARK_GLASS.opaque);
@@ -95,9 +104,11 @@ public class TvOsThemeTest {
 
     @Test
     public void versionLabelsFormatDynamicallyFromMetadata() {
-        assertEquals("v8.2", TvOsTheme.formatVersionShort("8.2"));
-        assertEquals("v8.2", TvOsTheme.formatVersionShort("v8.2"));
-        assertEquals("CleanYourTV v8.2 (82)", TvOsTheme.formatVersionFull("8.2", 82));
+        assertEquals("v8.3", TvOsTheme.formatVersionShort("8.3"));
+        assertEquals("v8.3", TvOsTheme.formatVersionShort("v8.3"));
+        assertEquals("CleanYourTV v8.3 (83)", TvOsTheme.formatVersionFull("8.3", 83));
+        String rel = TvOsTheme.formatReleaseName("8.3");
+        assertTrue(rel.contains("8.3") && rel.contains("Native Blue"));
     }
 
     @Test

@@ -287,11 +287,17 @@ final class TvInputRouter {
             }
         }
         if (!folded.isEmpty()) {
+            TvOsTheme.Palette p = TvOsTheme.resolve(host, Config.load(host));
             View more = inflater.inflate(R.layout.item_input, rows, false);
-            ((ImageView) more.findViewById(R.id.icon)).setImageResource(R.drawable.ic_input);
-            ((TextView) more.findViewById(R.id.title)).setText(R.string.more_inputs);
+            ImageView moreIcon = more.findViewById(R.id.icon);
+            TextView moreTitle = more.findViewById(R.id.title);
+            moreIcon.setImageResource(R.drawable.ic_input);
+            moreTitle.setText(R.string.more_inputs);
             more.findViewById(R.id.status).setVisibility(View.GONE);
             more.findViewById(R.id.dot).setVisibility(View.GONE);
+            AppleTvUi.applyPopupRowVisual(host, more, moreTitle, null, moreIcon, p, false);
+            AppleTvUi.attachRowFocus(more, host.animations, host.reducedMotion,
+                    Motion.POPUP_ROW_FOCUS_SCALE, Motion.POPUP_ROW_FOCUS_MS, null);
             more.setOnClickListener(v -> {
                 for (View f : folded) f.setVisibility(View.VISIBLE);
                 rows.removeView(more);
@@ -351,6 +357,7 @@ final class TvInputRouter {
 
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         popup.setWidth(Math.max(width, Math.min(panel.getMeasuredWidth(), (int) (360 * host.density))));
+        HomeMenus.boundPopupHeight(popup, panel, Math.round(host.root.getHeight() * 0.72f));
 
         int alignment = host.getResources().getBoolean(R.bool.rtl_menu_bar) ? Gravity.START : Gravity.END;
         HomeMenus.dropIn(popup, panel, anchor, alignment, host.density, host.animations, host.reducedMotion);

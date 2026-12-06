@@ -57,14 +57,17 @@ final class AppleTvUi {
         long key = (((long) densityKey) << 24) | (((long) paletteId) << 8) | (kind & 0xFFL);
         Drawable.ConstantState state = DRAWABLE_STATE_CACHE.get(key);
         if (state != null) {
-            return ctx != null ? state.newDrawable(ctx.getResources()) : state.newDrawable();
+            // Do not pass Resources here: programmatic GradientDrawables start at DENSITY_DEFAULT (160)
+            // while radii/strokes are already sized in px for densityKey, so newDrawable(res) would
+            // multiply every corner radius and stroke width by (densityDpi / 160).
+            return state.newDrawable();
         }
         Drawable created = factory.get();
         if (created != null) {
             Drawable.ConstantState cs = created.getConstantState();
             if (cs != null) {
                 DRAWABLE_STATE_CACHE.put(key, cs);
-                return ctx != null ? cs.newDrawable(ctx.getResources()) : cs.newDrawable();
+                return cs.newDrawable();
             }
         }
         return created;
@@ -104,7 +107,7 @@ final class AppleTvUi {
     }
 
     static int dialogScrimColor(boolean reduceTransparency) {
-        return reduceTransparency ? 0xEE06070A : 0xD6080A10;
+        return reduceTransparency ? 0xEB040E1A : 0xCC06101B;
     }
 
     static final class MaxHeightScrollView extends ScrollView {
@@ -204,23 +207,44 @@ final class AppleTvUi {
     }
 
     static ColorStateList tileIconColors(TvOsTheme.Palette p) {
-        return cachedColorState(p.id, 5, p.textFocused, p.textPrimary);
+        return cachedColorState(p.id, 5, p.textFocused, p.iconPrimary);
     }
 
     static ColorStateList pillTextColors(TvOsTheme.Palette p) {
         return cachedColorState(p.id, 6, p.pillTextFocused, p.pillTextRest);
     }
 
+    static ColorStateList footerTextColors(TvOsTheme.Palette p) {
+        return cachedColorState(p.id, 7, p.textFocused, p.textPrimary);
+    }
+
+    static ColorStateList destructiveRowColors(TvOsTheme.Palette p) {
+        return cachedColorState(p.id, 8, p.destructiveFocused, p.destructiveRest);
+    }
+
     static Drawable screenBgDrawable(TvOsTheme.Palette p) {
-        return obtainCachedDrawable(null, p.id, 1, () -> new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM, new int[]{p.screenBgTop, p.screenBgBottom}));
+        return obtainCachedDrawable(null, p.id, 1, () -> {
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(p.screenBgTop);
+            return d;
+        });
     }
 
     static Drawable panelDrawable(Context ctx, TvOsTheme.Palette p) {
         return obtainCachedDrawable(ctx, p.id, 2, () -> {
-            GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{p.panelTop, p.panelBottom});
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(p.panelTop);
             d.setCornerRadius(dp(ctx, TvOsTheme.PANEL_RADIUS_DP));
+            d.setStroke(Math.max(1, dp(ctx, 1)), p.panelBorder);
+            return d;
+        });
+    }
+
+    static Drawable settingsPanelDrawable(Context ctx, TvOsTheme.Palette p) {
+        return obtainCachedDrawable(ctx, p.id, 14, () -> {
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(p.panelTop);
+            d.setCornerRadius(dp(ctx, TvOsTheme.SETTINGS_PANEL_RADIUS_DP));
             d.setStroke(Math.max(1, dp(ctx, 1)), p.panelBorder);
             return d;
         });
@@ -228,42 +252,46 @@ final class AppleTvUi {
 
     static Drawable dialogDrawable(Context ctx, TvOsTheme.Palette p) {
         return obtainCachedDrawable(ctx, p.id, 3, () -> {
-            GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{p.panelTop, p.panelBottom});
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(p.light ? 0xFFF2F9FD : 0xFF0E2338);
             d.setCornerRadius(dp(ctx, TvOsTheme.DIALOG_RADIUS_DP));
-            d.setStroke(Math.max(1, dp(ctx, 1)), p.panelBorder);
+            d.setStroke(Math.max(1, dp(ctx, 1)), p.light ? 0x88135879 : 0xFF3A5E7A);
             return d;
         });
     }
 
     static Drawable popupPanelDrawable(Context ctx, TvOsTheme.Palette p) {
         return obtainCachedDrawable(ctx, p.id, 4, () -> {
-            GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{p.panelTop, p.panelBottom});
-            d.setCornerRadius(dp(ctx, 18));
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(p.panelTop);
+            d.setCornerRadius(dp(ctx, TvOsTheme.POPUP_RADIUS_DP));
             d.setStroke(Math.max(1, dp(ctx, 1)), p.panelBorder);
             return d;
         });
     }
 
-    /** Clean tvOS 27 popover row: borderless at rest, crisp concentric pill highlight when focused. */
+    /** Native Blue long-press / popover action row: slate-blue at rest, pale cyan on focus, pressed mask. */
     static Drawable popupRowDrawable(Context ctx, TvOsTheme.Palette p) {
         return obtainCachedDrawable(ctx, p.id, 5, () -> {
-            float r = dp(ctx, 10);
-            int focusStroke = Math.max(2, Math.round(1.5f * ctx.getResources().getDisplayMetrics().density));
+            float r = dp(ctx, TvOsTheme.ACTION_RADIUS_DP);
+            int border = Math.max(1, dp(ctx, 1));
 
             GradientDrawable focused = new GradientDrawable();
             focused.setColor(p.rowFocusFill);
             focused.setCornerRadius(r);
-            focused.setStroke(focusStroke, p.rowFocusBorder);
+
+            GradientDrawable pressed = new GradientDrawable();
+            pressed.setColor(p.cardPressed);
+            pressed.setCornerRadius(r);
 
             GradientDrawable rest = new GradientDrawable();
-            rest.setColor(Color.TRANSPARENT);
+            rest.setColor(p.rowTop);
             rest.setCornerRadius(r);
+            rest.setStroke(border, p.rowBorder);
 
             StateListDrawable sld = new StateListDrawable();
+            sld.addState(new int[]{android.R.attr.state_pressed}, pressed);
             sld.addState(new int[]{android.R.attr.state_focused}, focused);
-            sld.addState(new int[]{android.R.attr.state_pressed}, focused);
             sld.addState(new int[]{}, rest);
             return sld;
         });
@@ -271,11 +299,17 @@ final class AppleTvUi {
 
     static void applyPopupRowVisual(Context ctx, View row, TextView title, TextView value,
                                     ImageView icon, TvOsTheme.Palette p) {
-        row.setBackground(tileDrawable(ctx, p));
-        if (title != null) title.setTextColor(tileTextColors(p));
-        if (value != null) value.setTextColor(tileSubColors(p));
+        applyPopupRowVisual(ctx, row, title, value, icon, p, false);
+    }
+
+    static void applyPopupRowVisual(Context ctx, View row, TextView title, TextView value,
+                                    ImageView icon, TvOsTheme.Palette p, boolean destructive) {
+        row.setBackground(popupRowDrawable(ctx, p));
+        ColorStateList titleColors = destructive ? destructiveRowColors(p) : rowTitleColors(p);
+        if (title != null) title.setTextColor(titleColors);
+        if (value != null) value.setTextColor(rowValueColors(p));
         if (icon != null) {
-            icon.setImageTintList(tileIconColors(p));
+            icon.setImageTintList(destructive ? destructiveRowColors(p) : tileIconColors(p));
             icon.setImageTintMode(PorterDuff.Mode.SRC_IN);
         }
     }
@@ -294,21 +328,23 @@ final class AppleTvUi {
         return obtainCachedDrawable(ctx, p.id, 7, () -> {
             float r = dp(ctx, TvOsTheme.ROW_RADIUS_DP);
             int border = Math.max(1, dp(ctx, 1));
-            int focusStroke = Math.max(2, Math.round(1.5f * ctx.getResources().getDisplayMetrics().density));
 
             GradientDrawable focused = new GradientDrawable();
             focused.setColor(p.rowFocusFill);
             focused.setCornerRadius(r);
-            focused.setStroke(focusStroke, p.rowFocusBorder);
 
-            GradientDrawable rest = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{p.rowTop, p.rowBottom});
+            GradientDrawable pressed = new GradientDrawable();
+            pressed.setColor(p.cardPressed);
+            pressed.setCornerRadius(r);
+
+            GradientDrawable rest = new GradientDrawable();
+            rest.setColor(p.rowTop);
             rest.setCornerRadius(r);
             rest.setStroke(border, p.rowBorder);
 
             StateListDrawable sld = new StateListDrawable();
+            sld.addState(new int[]{android.R.attr.state_pressed}, pressed);
             sld.addState(new int[]{android.R.attr.state_focused}, focused);
-            sld.addState(new int[]{android.R.attr.state_pressed}, focused);
             sld.addState(new int[]{}, rest);
             return sld;
         });
@@ -318,44 +354,85 @@ final class AppleTvUi {
         return obtainCachedDrawable(ctx, p.id, 8, () -> {
             float r = dp(ctx, TvOsTheme.TILE_RADIUS_DP);
             int border = Math.max(1, dp(ctx, 1));
-            int focusStroke = Math.max(2, Math.round(1.5f * ctx.getResources().getDisplayMetrics().density));
 
             GradientDrawable focused = new GradientDrawable();
             focused.setColor(p.rowFocusFill);
             focused.setCornerRadius(r);
-            focused.setStroke(focusStroke, p.rowFocusBorder);
 
-            GradientDrawable rest = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{p.tileTop, p.tileBottom});
+            GradientDrawable pressed = new GradientDrawable();
+            pressed.setColor(p.cardPressed);
+            pressed.setCornerRadius(r);
+
+            GradientDrawable rest = new GradientDrawable();
+            rest.setColor(p.tileTop);
             rest.setCornerRadius(r);
             rest.setStroke(border, p.tileBorder);
 
             StateListDrawable sld = new StateListDrawable();
+            sld.addState(new int[]{android.R.attr.state_pressed}, pressed);
             sld.addState(new int[]{android.R.attr.state_focused}, focused);
-            sld.addState(new int[]{android.R.attr.state_pressed}, focused);
             sld.addState(new int[]{}, rest);
             return sld;
         });
     }
 
+    /** 10dp softly rounded rectangular button (action buttons, header buttons, confirmation actions). */
     static Drawable circleDrawable(Context ctx, TvOsTheme.Palette p) {
+        return actionButtonDrawable(ctx, p);
+    }
+
+    static Drawable actionButtonDrawable(Context ctx, TvOsTheme.Palette p) {
         return obtainCachedDrawable(ctx, p.id, 9, () -> {
+            float r = dp(ctx, TvOsTheme.ACTION_RADIUS_DP);
             int border = Math.max(1, dp(ctx, 1));
-            int focusStroke = Math.max(2, Math.round(1.5f * ctx.getResources().getDisplayMetrics().density));
 
             GradientDrawable focused = new GradientDrawable();
-            focused.setShape(GradientDrawable.OVAL);
-            focused.setColor(p.pillFocusFill);
-            focused.setStroke(focusStroke, p.pillFocusBorder);
+            focused.setColor(p.rowFocusFill);
+            focused.setCornerRadius(r);
 
-            GradientDrawable rest = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{p.pillTop, p.pillBottom});
-            rest.setShape(GradientDrawable.OVAL);
-            rest.setStroke(border, p.pillBorder);
+            GradientDrawable pressed = new GradientDrawable();
+            pressed.setColor(p.cardPressed);
+            pressed.setCornerRadius(r);
+
+            GradientDrawable selected = new GradientDrawable();
+            selected.setColor(p.accentFill);
+            selected.setCornerRadius(r);
+            selected.setStroke(border, p.secondaryAccent);
+
+            GradientDrawable rest = new GradientDrawable();
+            rest.setColor(p.rowTop);
+            rest.setCornerRadius(r);
+            rest.setStroke(border, p.rowBorder);
 
             StateListDrawable sld = new StateListDrawable();
+            sld.addState(new int[]{android.R.attr.state_pressed}, pressed);
             sld.addState(new int[]{android.R.attr.state_focused}, focused);
-            sld.addState(new int[]{android.R.attr.state_pressed}, focused);
+            sld.addState(new int[]{android.R.attr.state_selected}, selected);
+            sld.addState(new int[]{}, rest);
+            return sld;
+        });
+    }
+
+    /** Footer action button inside Quick Settings: clean rest state with 10dp rounded Native Blue focus. */
+    static Drawable footerActionDrawable(Context ctx, TvOsTheme.Palette p) {
+        return obtainCachedDrawable(ctx, p.id, 15, () -> {
+            float r = dp(ctx, TvOsTheme.ACTION_RADIUS_DP);
+
+            GradientDrawable focused = new GradientDrawable();
+            focused.setColor(p.rowFocusFill);
+            focused.setCornerRadius(r);
+
+            GradientDrawable pressed = new GradientDrawable();
+            pressed.setColor(p.cardPressed);
+            pressed.setCornerRadius(r);
+
+            GradientDrawable rest = new GradientDrawable();
+            rest.setColor(Color.TRANSPARENT);
+            rest.setCornerRadius(r);
+
+            StateListDrawable sld = new StateListDrawable();
+            sld.addState(new int[]{android.R.attr.state_pressed}, pressed);
+            sld.addState(new int[]{android.R.attr.state_focused}, focused);
             sld.addState(new int[]{}, rest);
             return sld;
         });
@@ -365,22 +442,20 @@ final class AppleTvUi {
         return obtainCachedDrawable(ctx, p.id, on ? 10 : 11, () -> {
             float radius = dp(ctx, 11);
             int stroke = Math.max(1, dp(ctx, 1));
-            boolean darkFocusFill = p.light && p.opaque;
 
             GradientDrawable rest = new GradientDrawable();
             rest.setColor(on ? p.switchOnTrack : p.switchOffTrack);
             rest.setCornerRadius(radius);
             if (!on) {
-                rest.setStroke(stroke, p.rowBorder);
+                rest.setStroke(stroke, p.light ? 0xFF8AB5CA : 0xFF42647E);
             }
 
             GradientDrawable focused = new GradientDrawable();
             if (on) {
-                focused.setColor(p.switchOnTrack);
-                focused.setStroke(stroke, darkFocusFill ? 0x44FFFFFF : 0x2810131A);
+                focused.setColor(p.light ? 0xFF83E8FA : 0xFF135879);
             } else {
-                focused.setColor(darkFocusFill ? 0x44FFFFFF : 0x3310131A);
-                focused.setStroke(stroke, darkFocusFill ? 0x77FFFFFF : 0x5510131A);
+                focused.setColor(p.switchOffTrack);
+                focused.setStroke(stroke, p.light ? 0x88FFFFFF : 0x66082D3B);
             }
             focused.setCornerRadius(radius);
 
@@ -390,6 +465,72 @@ final class AppleTvUi {
             sld.addState(new int[]{}, rest);
             return sld;
         });
+    }
+
+    static Drawable switchThumbDrawable(Context ctx, TvOsTheme.Palette p, boolean on) {
+        return obtainCachedDrawable(ctx, p.id, on ? 12 : 13, () -> {
+            GradientDrawable rest = new GradientDrawable();
+            rest.setShape(GradientDrawable.OVAL);
+            rest.setColor(on ? (p.light ? 0xFFFFFFFF : 0xFF082D3B) : 0xFFF5F9FF);
+
+            GradientDrawable focused = new GradientDrawable();
+            focused.setShape(GradientDrawable.OVAL);
+            focused.setColor(p.light ? 0xFFFFFFFF : (on ? 0xFFF5F9FF : 0xFF082D3B));
+
+            StateListDrawable sld = new StateListDrawable();
+            sld.addState(new int[]{android.R.attr.state_focused}, focused);
+            sld.addState(new int[]{android.R.attr.state_pressed}, focused);
+            sld.addState(new int[]{}, rest);
+            return sld;
+        });
+    }
+
+    /** Native Blue two-part pill switch (40dp x 22dp, single parent focus stop, 120ms thumb glide). */
+    static View buildSwitchWidget(Context ctx, TvOsTheme.Palette p, boolean initialOn) {
+        android.widget.FrameLayout root = new android.widget.FrameLayout(ctx);
+        root.setTag("switch_indicator");
+        root.setDuplicateParentStateEnabled(true);
+        int w = dp(ctx, 40);
+        int h = dp(ctx, 22);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
+        lp.setMarginStart(dp(ctx, 10));
+        root.setLayoutParams(lp);
+        root.setBackground(switchTrackDrawable(ctx, p, initialOn));
+
+        View thumb = new View(ctx);
+        thumb.setDuplicateParentStateEnabled(true);
+        int thumbSz = dp(ctx, 16);
+        int pad = dp(ctx, 3);
+        android.widget.FrameLayout.LayoutParams tLp = new android.widget.FrameLayout.LayoutParams(
+                thumbSz, thumbSz, Gravity.CENTER_VERTICAL | Gravity.START);
+        tLp.setMarginStart(pad);
+        thumb.setBackground(switchThumbDrawable(ctx, p, initialOn));
+        float travel = dp(ctx, 18);
+        boolean rtl = ctx.getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        thumb.setTranslationX(initialOn ? (rtl ? -travel : travel) : 0f);
+        root.addView(thumb, tLp);
+        return root;
+    }
+
+    static void updateSwitchWidget(View switchRoot, TvOsTheme.Palette p, boolean on, boolean animate) {
+        if (switchRoot == null) return;
+        Context ctx = switchRoot.getContext();
+        switchRoot.setBackground(switchTrackDrawable(ctx, p, on));
+        if (!(switchRoot instanceof android.widget.FrameLayout)) return;
+        android.widget.FrameLayout fl = (android.widget.FrameLayout) switchRoot;
+        if (fl.getChildCount() == 0) return;
+        View thumb = fl.getChildAt(0);
+        thumb.setBackground(switchThumbDrawable(ctx, p, on));
+        float travel = dp(ctx, 18);
+        boolean rtl = fl.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        float targetX = on ? (rtl ? -travel : travel) : 0f;
+        thumb.animate().cancel();
+        if (animate && Motion.animatorsEnabled()) {
+            thumb.animate().translationX(targetX).setDuration(Motion.CONTROL_ANIM_MS)
+                    .setInterpolator(Motion.EASE_OUT).start();
+        } else {
+            thumb.setTranslationX(targetX);
+        }
     }
 
     static void applyRowVisual(Context ctx, View row, TextView title, TextView value,
@@ -410,18 +551,24 @@ final class AppleTvUi {
      */
     static void attachRowFocus(View view, boolean animations, boolean reducedMotion,
                                View.OnFocusChangeListener onFocus) {
+        attachRowFocus(view, animations, reducedMotion, Motion.ROW_FOCUS_SCALE, Motion.ROW_FOCUS_MS, onFocus);
+    }
+
+    static void attachRowFocus(View view, boolean animations, boolean reducedMotion,
+                               float liftScale, long durationMs, View.OnFocusChangeListener onFocus) {
+        final float targetLift = liftScale > 1f ? liftScale : 1f;
+        final long dur = durationMs > 0L ? durationMs : Motion.ROW_FOCUS_MS;
         view.setOnFocusChangeListener((v, hasFocus) -> {
             if (hasFocus) UiFeedback.playFocus(v.getContext());
             boolean canAnimate = animations && !reducedMotion && Motion.animatorsEnabled();
-            float liftScale = canAnimate ? 1.018f : 1.0f;
             if (canAnimate) {
-                float target = hasFocus ? liftScale : 1f;
+                float target = hasFocus ? targetLift : 1f;
                 if (Math.abs(v.getScaleX() - target) > 0.0005f || Math.abs(v.getScaleY() - target) > 0.0005f) {
                     v.animate().cancel();
                     v.animate()
                             .scaleX(target)
                             .scaleY(target)
-                            .setDuration(120)
+                            .setDuration(dur)
                             .setInterpolator(Motion.EASE_OUT)
                             .start();
                 }
@@ -582,6 +729,14 @@ final class AppleTvUi {
             dialog.dismiss();
             if (onConfirm != null) onConfirm.run();
         });
+        if (confirmLabel != null && confirmLabel.toLowerCase(java.util.Locale.ROOT)
+                .matches(".*\\b(reset|clear|delete|remove|uninstall|disable|restart)\\b.*")
+                && okBtn instanceof ViewGroup && ((ViewGroup) okBtn).getChildCount() > 0) {
+            View first = ((ViewGroup) okBtn).getChildAt(0);
+            if (first instanceof TextView) {
+                ((TextView) first).setTextColor(destructiveRowColors(palette));
+            }
+        }
         actions.addView(okBtn);
 
         View cancelBtn = buildChoiceRow(activity, activity.getString(android.R.string.cancel), false, false,
@@ -779,7 +934,7 @@ final class AppleTvUi {
         root.setClipToPadding(false);
 
         View scrimBackdrop = new View(ctx);
-        scrimBackdrop.setBackgroundColor(palette.scrimColor);
+        scrimBackdrop.setBackgroundColor(palette.light ? 0x88081827 : dialogScrimColor(palette.opaque));
         scrimBackdrop.setOnClickListener(v -> dialog.dismiss());
         root.addView(scrimBackdrop, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -798,7 +953,7 @@ final class AppleTvUi {
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(dialogDrawable(ctx, palette));
-        card.setPadding(dp(ctx, 22), dp(ctx, 22), dp(ctx, 22), dp(ctx, 20));
+        card.setPadding(dp(ctx, 24), dp(ctx, 24), dp(ctx, 24), dp(ctx, 22));
         card.setClipChildren(true);
         card.setClipToPadding(true);
         card.setClipToOutline(true);
@@ -822,7 +977,8 @@ final class AppleTvUi {
             sub.setText(subtitleText);
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
             sub.setTextColor(palette.textSecondary);
-            sub.setPadding(dp(ctx, 6), 0, dp(ctx, 6), dp(ctx, 14));
+            sub.setLineSpacing(0f, 1.25f);
+            sub.setPadding(dp(ctx, 6), 0, dp(ctx, 6), dp(ctx, 18));
             card.addView(sub);
         }
     }
@@ -833,6 +989,7 @@ final class AppleTvUi {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(ctx, 46));
         row.setPaddingRelative(dp(ctx, 16), dp(ctx, 11), dp(ctx, 16), dp(ctx, 11));
         row.setFocusable(true);
         row.setClickable(true);
@@ -850,13 +1007,13 @@ final class AppleTvUi {
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(ctx, 6);
+        lp.bottomMargin = dp(ctx, 8);
         row.setLayoutParams(lp);
 
         TextView tv = new TextView(ctx);
         tv.setText(label);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        tv.setTypeface(sansRegular());
+        tv.setTypeface(sansMedium());
         tv.setMaxLines(2);
         tv.setEllipsize(TextUtils.TruncateAt.END);
         tv.setDuplicateParentStateEnabled(true);

@@ -258,15 +258,16 @@ public final class WallpaperSyncActivity extends Activity {
     private TextView makeActionBtn(float d, String text, TvOsTheme.Palette palette, View.OnClickListener listener) {
         TextView b = new TextView(this);
         b.setText(text);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        b.setTextColor(AppleTvUi.tileTextColors(palette));
-        b.setBackground(AppleTvUi.tileDrawable(this, palette));
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        b.setTypeface(AppleTvUi.sansMedium());
+        b.setTextColor(AppleTvUi.rowTitleColors(palette));
+        b.setBackground(AppleTvUi.actionButtonDrawable(this, palette));
         b.setGravity(Gravity.CENTER);
         b.setFocusable(true);
         b.setClickable(true);
         b.setPadding(Math.round(16 * d), Math.round(11 * d), Math.round(16 * d), Math.round(11 * d));
         b.setOnClickListener(listener);
-        Motion.attachSmoothFocus(b, animateTransitions, 1.02f);
+        Motion.attachSmoothFocus(b, animateTransitions, Motion.ROW_FOCUS_SCALE);
         return b;
     }
 

@@ -35,6 +35,12 @@ final class SleepTimer extends BroadcastReceiver {
         return chosen == STEPS[STEPS.length - 1] ? 0 : STEPS[1];
     }
 
+    /** The step before the one chosen last; wraps from Off to the longest step. */
+    static int prev(int chosen) {
+        for (int i = STEPS.length - 1; i > 0; i--) if (STEPS[i] == chosen) return STEPS[i - 1];
+        return STEPS[STEPS.length - 1];
+    }
+
     /** Whole minutes left, rounded up so the tile never reads 0 while the timer still runs; 0 once it has run out. */
     static int minutesLeft(long endElapsed, long nowElapsed) {
         long ms = endElapsed - nowElapsed;

@@ -108,7 +108,7 @@ final class RamManagerDialog {
         cardLp.bottomMargin = dp(d, 28);
         outer.addView(card, cardLp);
 
-        int insetH = dp(d, 8);
+        int insetH = dp(d, 6);
 
         // Header row
         LinearLayout header = new LinearLayout(ctx);
@@ -149,7 +149,7 @@ final class RamManagerDialog {
         // Visual RAM bar track + fill
         LinearLayout barTrack = new LinearLayout(ctx);
         barTrack.setOrientation(LinearLayout.HORIZONTAL);
-        barTrack.setBackground(roundRect(palette.dividerColor, dp(d, 6), 0, 0));
+        barTrack.setBackground(roundRect(palette.sliderTrack, dp(d, 5), 0, 0));
         LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(d, 10));
         trackLp.topMargin = dp(d, 10);
@@ -178,16 +178,22 @@ final class RamManagerDialog {
         // Primary Boost button
         final TextView boostBtn = new TextView(ctx);
         boostBtn.setText(R.string.ram_manager_boost_btn);
-        boostBtn.setTextSize(15f);
-        boostBtn.setTextColor(palette.accentOnFill);
+        boostBtn.setTextSize(15.5f);
+        boostBtn.setTextColor(new android.content.res.ColorStateList(
+                new int[][]{
+                        new int[]{android.R.attr.state_focused},
+                        new int[]{android.R.attr.state_pressed},
+                        new int[]{}
+                },
+                new int[]{palette.textFocused, palette.textFocused, palette.accentOnFill}
+        ));
         boostBtn.setTypeface(AppleTvUi.sansMedium());
         boostBtn.setGravity(Gravity.CENTER);
         boostBtn.setPadding(dp(d, 18), dp(d, 12), dp(d, 18), dp(d, 12));
         boostBtn.setFocusable(true);
         boostBtn.setFocusableInTouchMode(true);
-        boostBtn.setBackground(pillSelector(d, palette.accentFill, palette.accentFocusFill,
-                palette.light ? 0xCC0A1220 : 0xEEFFFFFF));
-        Motion.attachSmoothFocus(boostBtn, animations && !reducedMotion, 1.0f);
+        boostBtn.setBackground(pillSelector(d, palette.accentFill, palette.accentFocusFill, palette.cardPressed, palette.rowBorder));
+        AppleTvUi.attachRowFocus(boostBtn, animations, reducedMotion, Motion.ROW_FOCUS_SCALE, Motion.ROW_FOCUS_MS, null);
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         btnLp.topMargin = dp(d, 14);
@@ -254,7 +260,7 @@ final class RamManagerDialog {
                     busy[0] = false;
                     if (!dialog.isShowing()) return;
                     boostBtn.setText(R.string.ram_manager_boost_btn);
-                    applySnapshot(d, res.after, summary, pctBadge, barFill, barRest);
+                    applySnapshot(d, palette, res.after, summary, pctBadge, barFill, barRest);
                     statusLine.setText(MemoryBooster.formatResultMessage(ctx, res));
                     statusLine.setVisibility(View.VISIBLE);
                     if (onMemoryChanged != null) onMemoryChanged.run();
@@ -269,7 +275,7 @@ final class RamManagerDialog {
             PackageManager pm = ctx.getPackageManager();
             LauncherExecutors.main().post(() -> {
                 if (!dialog.isShowing()) return;
-                applySnapshot(d, snap, summary, pctBadge, barFill, barRest);
+                applySnapshot(d, palette, snap, summary, pctBadge, barFill, barRest);
                 listBox.removeAllViews();
                 if (apps.isEmpty()) {
                     TextView empty = new TextView(ctx);
@@ -296,13 +302,13 @@ final class RamManagerDialog {
         dialog.show();
     }
 
-    private static void applySnapshot(float d, MemoryBooster.Snapshot snap, TextView summary,
-                                      TextView pctBadge, View barFill, View barRest) {
+    private static void applySnapshot(float d, TvOsTheme.Palette palette, MemoryBooster.Snapshot snap,
+                                      TextView summary, TextView pctBadge, View barFill, View barRest) {
         summary.setText(snap.usedMb + " / " + snap.totalMb + " MB used  ·  " + snap.freeMb + " MB free");
         pctBadge.setText(snap.usedPercent + "% used");
-        int barColor = snap.usedPercent >= 82 ? 0xFFFF5A5F
-                : (snap.usedPercent >= 65 ? 0xFFF5B041 : 0xFF3DDC97);
-        barFill.setBackground(roundRect(barColor, dp(d, 6), 0, 0));
+        int barColor = snap.usedPercent >= 82 ? palette.statusErr
+                : (snap.usedPercent >= 65 ? palette.statusWarn : palette.statusOk);
+        barFill.setBackground(roundRect(barColor, dp(d, 5), 0, 0));
         ((LinearLayout.LayoutParams) barFill.getLayoutParams()).weight = Math.max(1f, snap.usedPercent);
         ((LinearLayout.LayoutParams) barRest.getLayoutParams()).weight = Math.max(0.1f, 100f - snap.usedPercent);
         barFill.requestLayout();
@@ -389,11 +395,13 @@ final class RamManagerDialog {
         return row;
     }
 
-    private static StateListDrawable pillSelector(float d, int normalColor, int focusedColor, int focusStrokeColor) {
+    private static StateListDrawable pillSelector(float d, int normalColor, int focusedColor,
+                                              int pressedColor, int restBorder) {
+        int r = dp(d, TvOsTheme.ACTION_RADIUS_DP);
         StateListDrawable sld = new StateListDrawable();
-        sld.addState(new int[]{android.R.attr.state_focused},
-                roundRect(focusedColor, dp(d, 12), focusStrokeColor, dp(d, 2)));
-        sld.addState(new int[]{}, roundRect(normalColor, dp(d, 12), Color.TRANSPARENT, 0));
+        sld.addState(new int[]{android.R.attr.state_pressed}, roundRect(pressedColor, r, Color.TRANSPARENT, 0));
+        sld.addState(new int[]{android.R.attr.state_focused}, roundRect(focusedColor, r, Color.TRANSPARENT, 0));
+        sld.addState(new int[]{}, roundRect(normalColor, r, restBorder, Math.max(1, dp(d, 1))));
         return sld;
     }
 

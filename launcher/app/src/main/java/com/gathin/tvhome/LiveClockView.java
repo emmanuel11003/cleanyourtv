@@ -96,6 +96,7 @@ public class LiveClockView extends TextView {
     private int lastSec = -1;
     private int lastTextColor = 0;
     private boolean lastIs24 = false;
+    private boolean showSeconds = true;
     private int lockedDigitBucket = -1;
     private float lockedTextSize = -1f;
 
@@ -244,6 +245,17 @@ public class LiveClockView extends TextView {
         this.lastHour = -1;
         this.lastMin = -1;
         this.lastSec = -1;
+        this.lockedDigitBucket = -1;
+        updateTime();
+    }
+
+    public void setShowSeconds(boolean show) {
+        if (this.showSeconds == show) return;
+        this.showSeconds = show;
+        this.lastHour = -1;
+        this.lastMin = -1;
+        this.lastSec = -1;
+        this.lockedDigitBucket = -1;
         updateTime();
     }
 
@@ -300,9 +312,9 @@ public class LiveClockView extends TextView {
         int hour = is24 ? calendar.get(Calendar.HOUR_OF_DAY) : calendar.get(Calendar.HOUR);
         if (!is24 && hour == 0) hour = 12;
         int min = calendar.get(Calendar.MINUTE);
-        int sec = calendar.get(Calendar.SECOND);
+        int sec = showSeconds ? calendar.get(Calendar.SECOND) : 0;
         int textColor = getCurrentTextColor();
-        if (hour == lastHour && min == lastMin && sec == lastSec
+        if (hour == lastHour && min == lastMin && (!showSeconds || sec == lastSec)
                 && is24 == lastIs24 && textColor == lastTextColor
                 && getText() != null && getText().length() > 0) {
             return;
@@ -327,39 +339,46 @@ public class LiveClockView extends TextView {
         spanBuilder.append((char) ('0' + (min / 10)));
         spanBuilder.append((char) ('0' + (min % 10)));
 
-        int secStart = spanBuilder.length();
-        spanBuilder.append(':');
-        spanBuilder.append((char) ('0' + (sec / 10)));
-        spanBuilder.append((char) ('0' + (sec % 10)));
-        int secEnd = spanBuilder.length();
+        if (showSeconds) {
+            int secStart = spanBuilder.length();
+            spanBuilder.append(':');
+            spanBuilder.append((char) ('0' + (sec / 10)));
+            spanBuilder.append((char) ('0' + (sec % 10)));
+            int secEnd = spanBuilder.length();
 
-        // 72% opacity matching secondary am/pm styling
-        if (colorSpan == null || cachedColor != textColor) {
-            cachedColor = textColor;
-            int alpha = Color.alpha(textColor);
-            int subAlpha = Math.round(alpha * 0.72f);
-            int subColor = Color.argb(subAlpha, Color.red(textColor), Color.green(textColor), Color.blue(textColor));
-            colorSpan = new ForegroundColorSpan(subColor);
+            // 72% opacity matching secondary am/pm styling
+            if (colorSpan == null || cachedColor != textColor) {
+                cachedColor = textColor;
+                int alpha = Color.alpha(textColor);
+                int subAlpha = Math.round(alpha * 0.72f);
+                int subColor = Color.argb(subAlpha, Color.red(textColor), Color.green(textColor), Color.blue(textColor));
+                colorSpan = new ForegroundColorSpan(subColor);
+            }
+
+            spanBuilder.setSpan(boldSpan, 0, secStart, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            spanBuilder.setSpan(normalSpan, secStart, secEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            spanBuilder.setSpan(sizeSpan, secStart, secEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            spanBuilder.setSpan(colorSpan, secStart, secEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
 
-        spanBuilder.setSpan(boldSpan, 0, secStart, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        spanBuilder.setSpan(normalSpan, secStart, secEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        spanBuilder.setSpan(sizeSpan, secStart, secEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        spanBuilder.setSpan(colorSpan, secStart, secEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-
         // Lock exact tabular width when digit count changes so AOSP TextView.checkForRelayout()
-        // takes the zero-relayout invalidate() fast path on every 1-second tick.
+        // takes the zero-relayout invalidate() fast path on every tick.
         int bucket = (is24 || hour >= 10) ? 2 : 1;
         float textSize = getTextSize();
         android.view.ViewGroup.LayoutParams lp = getLayoutParams();
         if (lp != null && (bucket != lockedDigitBucket || Math.abs(textSize - lockedTextSize) > 0.5f)) {
             lockedDigitBucket = bucket;
             lockedTextSize = textSize;
-            SpannableStringBuilder probe = new SpannableStringBuilder(bucket == 2 ? "88:88:88" : "8:88:88");
-            int probeSecStart = bucket == 2 ? 5 : 4;
-            probe.setSpan(boldSpan, 0, probeSecStart, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            probe.setSpan(normalSpan, probeSecStart, probe.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            probe.setSpan(sizeSpan, probeSecStart, probe.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            String probeStr = showSeconds
+                    ? (bucket == 2 ? "88:88:88" : "8:88:88")
+                    : (bucket == 2 ? "88:88" : "8:88");
+            SpannableStringBuilder probe = new SpannableStringBuilder(probeStr);
+            if (showSeconds) {
+                int probeSecStart = bucket == 2 ? 5 : 4;
+                probe.setSpan(boldSpan, 0, probeSecStart, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                probe.setSpan(normalSpan, probeSecStart, probe.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                probe.setSpan(sizeSpan, probeSecStart, probe.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
             float desired = android.text.Layout.getDesiredWidth(probe, getPaint());
             int exactW = (int) Math.ceil(desired) + getCompoundPaddingLeft() + getCompoundPaddingRight() + 4;
             if (exactW > 0 && lp.width != exactW) {

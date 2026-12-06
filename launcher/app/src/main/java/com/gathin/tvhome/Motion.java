@@ -11,7 +11,7 @@ import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
 /**
- * Shared 60 fps GPU-compositor transitions across CleanYourTV v8.2:
+ * Shared 60 fps GPU-compositor transitions across CleanYourTV v8.3 Native Blue:
  * pure alpha/scale/translation curves with zero bitmap allocation or FBO layer churn,
  * respecting {@code animations}, {@code reduced_motion}, and system animator scale.
  */
@@ -23,12 +23,37 @@ final class Motion {
     static final float REDUCED_STIFFNESS = 15000f;
     /** The spring stops once it is within this many pixels of its target. */
     static final float REDUCED_MIN_CHANGE = 2f;
-    static final long DRAWER_OPEN_MS = 210L;
-    static final long DRAWER_CLOSE_MS = 155L;
-    static final long MODAL_OPEN_MS = 140L;
-    static final long MODAL_CLOSE_MS = 105L;
+
+    // Centralized Native Blue motion timings
+    static final float APP_FOCUS_SCALE = 1.055f;
+    static final long APP_FOCUS_IN_MS = 165L;
+    static final long APP_FOCUS_OUT_MS = 140L;
+    static final float ROW_FOCUS_SCALE = 1.02f;
+    static final long ROW_FOCUS_MS = 120L;
+    static final float QS_ROW_FOCUS_SCALE = 1.025f;
+    static final long QS_ROW_FOCUS_MS = 135L;
+    static final float POPUP_ROW_FOCUS_SCALE = 1.02f;
+    static final long POPUP_ROW_FOCUS_MS = 120L;
+    static final float PRESS_SCALE = 0.97f;
+    static final long PRESS_MS = 70L;
+
+    static final long DRAWER_OPEN_MS = 230L;
+    static final long DRAWER_CLOSE_MS = 170L;
+    static final long SETTINGS_NAV_FWD_MS = 200L;
+    static final long SETTINGS_NAV_BACK_MS = 180L;
+    static final int SETTINGS_NAV_TRAVEL_DP = 32;
+
+    static final long POPUP_OPEN_MS = 175L;
+    static final long POPUP_CLOSE_MS = 135L;
+    static final float POPUP_OPEN_START_SCALE = 0.94f;
+    static final float POPUP_CLOSE_END_SCALE = 0.96f;
+
+    static final long MODAL_OPEN_MS = 155L;
+    static final long MODAL_CLOSE_MS = 125L;
     static final float MODAL_OPEN_START_SCALE = 0.98f;
     static final float MODAL_CLOSE_END_SCALE = 0.985f;
+    static final long CONTROL_ANIM_MS = 120L;
+
     static final DecelerateInterpolator EASE_OUT = new DecelerateInterpolator(2.0f);
     private static final DecelerateInterpolator SMOOTH_DECEL = new DecelerateInterpolator(1.6f);
 
@@ -375,5 +400,71 @@ final class Motion {
                 .setInterpolator(SMOOTH_DECEL)
                 .withEndAction(finishOnce)
                 .start();
+    }
+
+    /** Native Blue long-press / context menu open: 0.94 -> 1.00 scale + fade over 175ms. */
+    static void animatePopupOpen(View panel, boolean animations, boolean reducedMotion) {
+        if (panel == null) return;
+        panel.animate().cancel();
+        if (!animations || !animatorsEnabled()) {
+            panel.setAlpha(1f);
+            panel.setScaleX(1f);
+            panel.setScaleY(1f);
+            return;
+        }
+        long dur = reducedMotion ? REDUCED_MS : POPUP_OPEN_MS;
+        float startScale = reducedMotion ? 1f : POPUP_OPEN_START_SCALE;
+        panel.setAlpha(0f);
+        panel.setScaleX(startScale);
+        panel.setScaleY(startScale);
+        panel.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(dur)
+                .setInterpolator(EASE_OUT)
+                .start();
+    }
+
+    /** Native Blue long-press / context menu close: 1.00 -> 0.96 scale + fade over 135ms. */
+    static void animatePopupClose(View panel, boolean animations, boolean reducedMotion, Runnable onDone) {
+        if (panel == null || !animations || !animatorsEnabled()) {
+            if (panel != null) panel.animate().cancel();
+            if (onDone != null) onDone.run();
+            return;
+        }
+        panel.animate().cancel();
+        long dur = reducedMotion ? 70L : POPUP_CLOSE_MS;
+        float endScale = reducedMotion ? 1f : POPUP_CLOSE_END_SCALE;
+        panel.animate()
+                .alpha(0f)
+                .scaleX(endScale)
+                .scaleY(endScale)
+                .setDuration(dur)
+                .setInterpolator(SMOOTH_DECEL)
+                .withEndAction(() -> {
+                    if (onDone != null) onDone.run();
+                })
+                .start();
+    }
+
+    static void animateButtonPressDown(View v, boolean animate) {
+        if (v == null || !animate || !animatorsEnabled()) return;
+        v.animate().cancel();
+        v.animate().scaleX(PRESS_SCALE).scaleY(PRESS_SCALE)
+                .setDuration(PRESS_MS).setInterpolator(SMOOTH_DECEL).start();
+    }
+
+    static void animateButtonPressUp(View v, boolean animate, float focusedScale) {
+        if (v == null) return;
+        float target = v.hasFocus() ? focusedScale : 1f;
+        if (!animate || !animatorsEnabled()) {
+            v.setScaleX(1f);
+            v.setScaleY(1f);
+            return;
+        }
+        v.animate().cancel();
+        v.animate().scaleX(target).scaleY(target)
+                .setDuration(PRESS_MS).setInterpolator(EASE_OUT).start();
     }
 }

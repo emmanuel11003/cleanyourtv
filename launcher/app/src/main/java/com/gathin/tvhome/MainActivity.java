@@ -3730,20 +3730,22 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (st == null) return;
         View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
         LinearLayout rows = panel.findViewById(R.id.rows);
-        PopupWindow popup = HomeMenus.glassPopup(this, panel, (int) (220 * density));
-        HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup, R.string.media_play_pause,
+        TvOsTheme.Palette palette = TvOsTheme.resolve(this, Config.load(this));
+        HomeMenus.bindPopupHeader(this, panel, getDrawable(R.drawable.ic_music), st.title, st.artist, palette);
+        PopupWindow popup = HomeMenus.glassPopup(this, panel, (int) (240 * density));
+        HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_music, R.string.media_play_pause, false,
                 () -> mediaNowPlaying.togglePlayPause());
-        HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup, R.string.media_next,
+        HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_chevron_right, R.string.media_next, false,
                 () -> mediaNowPlaying.next());
-        HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup, R.string.media_prev,
+        HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_chevron_left, R.string.media_prev, false,
                 () -> mediaNowPlaying.previous());
         Intent openIntent = mediaNowPlaying.openAppIntent();
         if (openIntent != null) {
-            HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup, R.string.media_open_app,
+            HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_open, R.string.media_open_app, false,
                     () -> open(openIntent));
         }
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-        popup.setWidth(Math.max((int) (210 * density), panel.getMeasuredWidth()));
+        popup.setWidth(Math.max((int) (240 * density), Math.min(panel.getMeasuredWidth(), (int) (320 * density))));
         HomeMenus.dropIn(popup, panel, anchor,
                 getResources().getBoolean(R.bool.rtl_menu_bar) ? Gravity.START : Gravity.END,
                 density, animations, reducedMotion);
@@ -4557,97 +4559,123 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         String label = adapter.labelAt(position);
         View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
         LinearLayout rows = panel.findViewById(R.id.rows);
-        PopupWindow popup = HomeMenus.glassPopup(this, panel, (int) (220 * density));
-        HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup, R.string.tile_open, () -> {
+        TvOsTheme.Palette palette = TvOsTheme.resolve(this, Config.load(this));
+        Drawable appIcon = null;
+        try {
+            appIcon = getPackageManager().getApplicationIcon(pkg);
+        } catch (Throwable ignored) {
+            appIcon = adapter.artworkAt(position);
+        }
+        long usedMs = LastOpened.get(this, pkg);
+        String sub = usedMs > 0L ? LastOpened.describe(this, usedMs)
+                : (dockRow && position < COLUMNS ? getString(R.string.library_on_home) : pkg);
+        HomeMenus.bindPopupHeader(this, panel, appIcon, label, sub, palette);
+
+        PopupWindow popup = HomeMenus.glassPopup(this, panel, (int) (252 * density));
+        HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_open, R.string.tile_open, false, () -> {
             Intent launch = getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
             if (launch == null) launch = getPackageManager().getLaunchIntentForPackage(pkg);
             if (launch != null) open(launch);
         });
         if (dockRow && position < adapter.movableCount()) {
             boolean inDock = position < COLUMNS;
-            HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup,
-                    inDock ? R.string.tile_replace_in_dock : R.string.tile_add_to_dock,
+            HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_dock,
+                    inDock ? R.string.tile_replace_in_dock : R.string.tile_add_to_dock, false,
                     () -> startDockEditFor(key, inDock));
         }
-        if (position < adapter.movableCount()) HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup, R.string.tile_move, () -> {
-            if (!beginReorder()) return;
-            int at = adapter.positionOf(key);   // beginReorder can rebuild the tiles
-            if (at < 0) return;
-            focusTile(at);
-            pickUp(at);
-            Toast.makeText(this, R.string.reorder_hint, Toast.LENGTH_LONG).show();
-        });
-        HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup, R.string.tile_rename,
-                () -> showRenameAppDialog(pkg, label));
-        HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup, R.string.tile_hide, () -> {
-            if (AppCustomizations.setHidden(this, pkg, true)) {
-                Toast.makeText(this, getString(R.string.tile_hidden_toast, label), Toast.LENGTH_LONG).show();
-                settingsRevision = settingsRevision();
-                recreate();
-            }
-        });
-        if (appLibraryEnabled) HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup, R.string.library_remove_shortcut, () -> {
-            if (LibraryApps.save(this, pkg, false)) reloadApps(false);
-            else Toast.makeText(this, R.string.library_save_failed, Toast.LENGTH_LONG).show();
-        });
+        if (position < adapter.movableCount()) {
+            HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_swap_vert,
+                    R.string.tile_move, false, () -> {
+                        if (!beginReorder()) return;
+                        int at = adapter.positionOf(key);   // beginReorder can rebuild the tiles
+                        if (at < 0) return;
+                        focusTile(at);
+                        pickUp(at);
+                        Toast.makeText(this, R.string.reorder_hint, Toast.LENGTH_LONG).show();
+                    });
+        }
+        HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_edit,
+                R.string.tile_rename, false, () -> showRenameAppDialog(pkg, label));
+        HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_visibility_off,
+                R.string.tile_hide, false, () -> {
+                    if (AppCustomizations.setHidden(this, pkg, true)) {
+                        Toast.makeText(this, getString(R.string.tile_hidden_toast, label), Toast.LENGTH_LONG).show();
+                        settingsRevision = settingsRevision();
+                        recreate();
+                    }
+                });
+        if (appLibraryEnabled) {
+            HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_delete,
+                    R.string.library_remove_shortcut, true, () -> {
+                        if (LibraryApps.save(this, pkg, false)) reloadApps(false);
+                        else Toast.makeText(this, R.string.library_save_failed, Toast.LENGTH_LONG).show();
+                    });
+        }
         // Some firmware has no App info page at all; a row that only toasts "can't open" helps nobody.
         Intent info = SystemSettings.appInfo(this, pkg);
-        if (info != null) HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup, R.string.library_app_info, () -> open(info));
+        if (info != null) {
+            HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_info,
+                    R.string.library_app_info, false, () -> open(info));
+        }
         if (!SystemSettings.isSystemApp(this, pkg)) {
             Intent uninstall = SystemSettings.uninstall(this, pkg);
             if (uninstall != null) {
-                HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup, R.string.tile_uninstall, () -> open(uninstall));
+                HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_delete,
+                        R.string.tile_uninstall, true, () -> open(uninstall));
             }
         } else if (info != null) {
-            HomeMenus.addSettingsMenuRow(getLayoutInflater(), rows, popup, R.string.tile_disable, () -> {
-                Toast.makeText(this, R.string.tile_disable_hint, Toast.LENGTH_SHORT).show();
-                open(info);
-            });
+            HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_visibility_off,
+                    R.string.tile_disable, true, () -> {
+                        Toast.makeText(this, R.string.tile_disable_hint, Toast.LENGTH_SHORT).show();
+                        open(info);
+                    });
         }
         if (rows.getChildCount() == 0) {
             if (openPopup == popup) openPopup = null;
             return;
         }
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-        int menuWidth = Math.max((int) (220 * density), panel.getMeasuredWidth());
+        int menuWidth = Math.max((int) (252 * density), Math.min(panel.getMeasuredWidth(), (int) (320 * density)));
         popup.setWidth(menuWidth);
-        // Keep the hero shelf out of the menu's way while open so large title text never collides visually.
+        int margin = (int) (10 * density);
+        int minTop = topBarView != null ? topBarView.getBottom() + (int) (4 * density) : margin;
+        int maxMenuHeight = Math.max((int) (180 * density), root.getHeight() - minTop - margin);
+        int height = Math.min(panel.getMeasuredHeight(), maxMenuHeight);
+        HomeMenus.boundPopupHeight(popup, panel, maxMenuHeight);
+
+        // Keep the hero shelf unobtrusive and restore originating card focus reliably on dismiss.
         final boolean dimmedHero = hero != null && heroShown;
         if (dimmedHero) {
             if (animations && !reducedMotion) hero.animate().alpha(0.14f).setDuration(120).start();
             else hero.setAlpha(0.14f);
-            popup.setOnDismissListener(() -> {
-                if (openPopup == popup) openPopup = null;
-                if (hero != null && heroShown) {
-                    if (animations && !reducedMotion) hero.animate().alpha(1f).setDuration(140).start();
-                    else hero.setAlpha(1f);
-                }
-            });
         }
-        // Smart non-overlapping anchor: prefer below tile, then cleanly above without colliding with topBar,
-        // otherwise beside the tile (right of left-half tiles, left of right-half tiles) clamped within screen.
+        popup.setOnDismissListener(() -> {
+            if (openPopup == popup) openPopup = null;
+            if (dimmedHero && hero != null && heroShown) {
+                if (animations && !reducedMotion) hero.animate().alpha(1f).setDuration(140).start();
+                else hero.setAlpha(1f);
+            }
+            if (!isFinishing() && !isDestroyed()) {
+                if (card.isAttachedToWindow() && card.isFocusable()) {
+                    card.requestFocus();
+                } else {
+                    restoreFocus();
+                }
+            }
+        });
+
+        // Smart non-overlapping anchor: prefer below tile, then above without colliding with topBar, else beside tile.
         int[] at = new int[2];
         card.getLocationInWindow(at);
         int gap = (int) (10 * density);
-        int margin = (int) (12 * density);
-        int height = panel.getMeasuredHeight();
-        int minTop = topBarView != null ? topBarView.getBottom() + (int) (8 * density) : margin;
         int maxX = Math.max(margin, root.getWidth() - menuWidth - margin);
         int clampedX = Math.max(margin, Math.min(at[0], maxX));
         if (at[1] + card.getHeight() + gap + height <= root.getHeight() - margin) {
             HomeMenus.dropIn(popup, panel, card, Gravity.START, density, animations, reducedMotion);
         } else if (at[1] - gap - height >= minTop) {
             int y = at[1] - gap - height;
-            if (!animations) {
-                popup.showAtLocation(root, Gravity.NO_GRAVITY, clampedX, y);
-            } else {
-                panel.setAlpha(0f);
-                panel.setPivotY(height);
-                panel.setScaleY(0.92f);
-                panel.setTranslationY(8 * density);
-                popup.showAtLocation(root, Gravity.NO_GRAVITY, clampedX, y);
-                HomeMenus.springIn(panel, reducedMotion);
-            }
+            popup.showAtLocation(root, Gravity.NO_GRAVITY, clampedX, y);
+            Motion.animatePopupOpen(panel, animations, reducedMotion);
         } else {
             int rightX = at[0] + card.getWidth() + gap;
             int leftX = at[0] - gap - menuWidth;
@@ -4655,16 +4683,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     ? rightX
                     : Math.max(margin, Math.min(leftX, maxX));
             int sideY = Math.max(minTop, Math.min(at[1] + card.getHeight() - height, root.getHeight() - margin - height));
-            if (!animations) {
-                popup.showAtLocation(root, Gravity.NO_GRAVITY, sideX, sideY);
-            } else {
-                panel.setAlpha(0f);
-                panel.setPivotY(height * 0.5f);
-                panel.setScaleY(0.94f);
-                panel.setTranslationY(6 * density);
-                popup.showAtLocation(root, Gravity.NO_GRAVITY, sideX, sideY);
-                HomeMenus.springIn(panel, reducedMotion);
-            }
+            popup.showAtLocation(root, Gravity.NO_GRAVITY, sideX, sideY);
+            Motion.animatePopupOpen(panel, animations, reducedMotion);
         }
         rows.getChildAt(0).requestFocus();
     }

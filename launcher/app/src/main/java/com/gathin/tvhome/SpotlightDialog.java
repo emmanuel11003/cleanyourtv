@@ -185,7 +185,7 @@ final class SpotlightDialog {
         AppleTvUi.invalidatePaletteCaches();
         int rootH = host.root.getHeight();
         if (rootH <= 0) rootH = host.getResources().getDisplayMetrics().heightPixels;
-        this.imeScrollCap = dp(128);
+        this.imeScrollCap = dp(136);
         this.expandedScrollCap = Math.min(dp(320), Math.max(dp(180), rootH - dp(200)));
 
         scrim = new FrameLayout(host);
@@ -201,22 +201,26 @@ final class SpotlightDialog {
         panel.forceHasOverlappingRendering(false);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(AppleTvUi.dialogDrawable(host, palette));
-        panel.setPadding(dp(18), dp(14), dp(18), dp(14));
+        panel.setPadding(dp(16), dp(14), dp(16), dp(14));
         panel.setClickable(true);
         panel.setClipChildren(true);
         panel.setClipToPadding(true);
         panel.setClipToOutline(true);
 
-        // Search input bar with icon, EditText, clear button, and live match count
+        // Search input bar with Native Blue elevated container, icon, EditText, and clear button
         LinearLayout searchBar = new LinearLayout(host);
         searchBar.setOrientation(LinearLayout.HORIZONTAL);
         searchBar.setGravity(Gravity.CENTER_VERTICAL);
-        searchBar.setBackground(AppleTvUi.tileDrawable(host, palette));
-        searchBar.setPadding(dp(14), dp(8), dp(12), dp(8));
+        android.graphics.drawable.GradientDrawable searchBg = new android.graphics.drawable.GradientDrawable();
+        searchBg.setColor(palette.groupBg);
+        searchBg.setCornerRadius(dp(TvOsTheme.SEARCH_RADIUS_DP));
+        searchBg.setStroke(Math.max(1, dp(1)), palette.groupBorder);
+        searchBar.setBackground(searchBg);
+        searchBar.setPadding(dp(14), dp(8), dp(10), dp(8));
 
         ImageView searchIcon = new ImageView(host);
         searchIcon.setImageResource(R.drawable.ic_search);
-        searchIcon.setColorFilter(palette.accent);
+        searchIcon.setColorFilter(palette.iconPrimary);
         LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(dp(20), dp(20));
         siLp.setMarginEnd(dp(10));
         searchBar.addView(searchIcon, siLp);
@@ -240,8 +244,8 @@ final class SpotlightDialog {
         clearBtn = new TextView(host);
         clearBtn.setText("\u2715");
         clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        clearBtn.setTextColor(AppleTvUi.pillTextColors(palette));
-        clearBtn.setBackground(AppleTvUi.circleDrawable(host, palette));
+        clearBtn.setTextColor(AppleTvUi.rowTitleColors(palette));
+        clearBtn.setBackground(AppleTvUi.actionButtonDrawable(host, palette));
         clearBtn.setGravity(Gravity.CENTER);
         clearBtn.setFocusable(true);
         clearBtn.setClickable(true);
@@ -256,33 +260,31 @@ final class SpotlightDialog {
         Motion.attachSmoothFocus(clearBtn, smooth, 1f);
         searchBar.addView(clearBtn, clrLp);
 
-        countBadge = new TextView(host);
-        countBadge.setTextColor(palette.textSecondary);
-        countBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        countBadge.setPadding(dp(8), 0, dp(4), 0);
-        searchBar.addView(countBadge, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sbLp.setMarginStart(dp(4));
+        sbLp.setMarginEnd(dp(4));
+        panel.addView(searchBar, sbLp);
 
-        panel.addView(searchBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // Category filter pills row: All | Apps | Inputs | Actions
+        // Category filter pills row: All | Apps | Inputs | Actions + flush-right count badge
         LinearLayout filterRow = new LinearLayout(host);
         filterRow.setOrientation(LinearLayout.HORIZONTAL);
         filterRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams frLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         frLp.topMargin = dp(10);
+        frLp.setMarginStart(dp(4));
+        frLp.setMarginEnd(dp(4));
         String[] chipLabels = {"All", "Apps", "Inputs", "Actions"};
         for (int i = 0; i < filterChips.length; i++) {
             final int cat = i;
             TextView chip = new TextView(host);
             chip.setText(chipLabels[i]);
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            chip.setTextColor(AppleTvUi.tileTextColors(palette));
-            chip.setBackground(AppleTvUi.tileDrawable(host, palette));
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            chip.setTextColor(AppleTvUi.rowTitleColors(palette));
+            chip.setBackground(AppleTvUi.actionButtonDrawable(host, palette));
             chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(14), dp(5), dp(14), dp(5));
+            chip.setPadding(dp(14), dp(6), dp(14), dp(6));
             chip.setFocusable(true);
             chip.setClickable(true);
             LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
@@ -312,11 +314,21 @@ final class SpotlightDialog {
                 }
                 return false;
             });
-            Motion.attachSmoothFocus(chip, smooth, 1f);
+            Motion.attachSmoothFocus(chip, smooth, Motion.ROW_FOCUS_SCALE);
             filterChips[i] = chip;
             filterRow.addView(chip, cLp);
         }
         updateFilterChips();
+        View chipSpacer = new View(host);
+        filterRow.addView(chipSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        countBadge = new TextView(host);
+        countBadge.setTextColor(palette.textSecondary);
+        countBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        countBadge.setTypeface(AppleTvUi.sansRegular());
+        countBadge.setGravity(Gravity.END);
+        countBadge.setPaddingRelative(dp(8), 0, dp(2), 0);
+        filterRow.addView(countBadge, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         panel.addView(filterRow, frLp);
 
         emptyView = new TextView(host);
@@ -344,7 +356,7 @@ final class SpotlightDialog {
         resultsBox.setOrientation(LinearLayout.VERTICAL);
         resultsBox.setClipChildren(false);
         resultsBox.setClipToPadding(false);
-        resultsBox.setPadding(dp(6), dp(4), dp(6), dp(4));
+        resultsBox.setPadding(dp(4), dp(4), dp(4), dp(4));
         scroll.addView(resultsBox, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         scroll.setVisibility(View.GONE);
@@ -353,7 +365,7 @@ final class SpotlightDialog {
         int width = Math.min(dp(600), Math.max(dp(360), host.root.getWidth() - dp(96)));
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
                 width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP);
-        panelLp.topMargin = dp(18);
+        panelLp.topMargin = dp(24);
         scrim.addView(panel, panelLp);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             scrim.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -469,9 +481,9 @@ final class SpotlightDialog {
             TextView chip = filterChips[i];
             if (chip == null) continue;
             boolean selected = (i == activeCategory);
-            chip.setAlpha(selected ? 1f : 0.72f);
+            chip.setAlpha(selected ? 1f : 0.78f);
             chip.setTypeface(selected ? AppleTvUi.sansMedium() : AppleTvUi.sansRegular());
-            chip.setTextColor(selected ? AppleTvUi.rowTitleColors(palette) : AppleTvUi.rowValueColors(palette));
+            chip.setTextColor(AppleTvUi.rowTitleColors(palette));
             chip.setSelected(selected);
         }
     }
@@ -822,7 +834,7 @@ final class SpotlightDialog {
 
         int limit = Math.min(idx.size(), MAX_RESULTS);
         visibleResultCount = limit;
-        countBadge.setText(String.valueOf(idx.size()));
+        countBadge.setText(idx.size() == 1 ? "1 result" : idx.size() + " results");
         emptyView.setVisibility(limit == 0 ? View.VISIBLE : View.GONE);
         scroll.setVisibility(limit == 0 ? View.GONE : View.VISIBLE);
         boolean smooth = host.animations && !host.reducedMotion;
@@ -919,7 +931,7 @@ final class SpotlightDialog {
             }
             return false;
         });
-        Motion.attachSmoothFocus(row, smooth, 1.015f);
+        Motion.attachSmoothFocus(row, smooth, Motion.ROW_FOCUS_SCALE);
         resultsBox.addView(row);
         rowPool.add(holder);
         return holder;
@@ -1005,8 +1017,10 @@ final class SpotlightDialog {
         int idx = titleLower.indexOf(queryLower);
         if (idx < 0) return title;
         SpannableString span = new SpannableString(title);
-        span.setSpan(new ForegroundColorSpan(accentColor), idx,
-                Math.min(title.length(), idx + queryLower.length()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int end = Math.min(title.length(), idx + queryLower.length());
+        span.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), idx, end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new android.text.style.UnderlineSpan(), idx, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return span;
     }
 

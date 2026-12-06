@@ -138,13 +138,11 @@ final class AppLibraryDialog {
     private Drawable surface(int color, int radius) {
         long key = (((long) color) << 32) | (radius & 0xFFFFFFFFL);
         Drawable.ConstantState cached = surfaceCache.get(key);
-        if (cached != null) return cached.newDrawable(activity.getResources());
-        // The launcher's one glass look (drawable/pill_bg rest state), tinted when the colour carries a hue.
-        int tint = color & 0x00FFFFFF;
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, tint == 0xFFFFFF
-                ? new int[]{0x2EFFFFFF, 0x14FFFFFF} : new int[]{0x40000000 | tint, 0x1F000000 | tint});
+        if (cached != null) return cached.newDrawable();
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
         bg.setCornerRadius(dp(radius));
-        bg.setStroke(dp(1), 0x38FFFFFF);
+        bg.setStroke(dp(1), palette.rowBorder);
         Drawable.ConstantState state = bg.getConstantState();
         if (state != null) surfaceCache.put(key, state);
         return bg;
@@ -406,7 +404,7 @@ final class AppLibraryDialog {
     }
 
     private void heading(String text) {
-        TextView title = text(text, 18, 0xFFFFFFFF);
+        TextView title = text(text, 18, palette.textPrimary);
         title.setMaxLines(1);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setPadding(dp(12), dp(10), dp(12), dp(8));
@@ -428,13 +426,13 @@ final class AppLibraryDialog {
         header.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(12), dp(4), dp(8), dp(4));
-        TextView title = text(activity.getString(R.string.app_library), 22, Color.WHITE);
+        TextView title = text(activity.getString(R.string.app_library), 22, palette.textPrimary);
         header.addView(title, new LinearLayout.LayoutParams(0, dp(36), 1));
         title.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         TextView count = text(activity.getResources().getQuantityString(
-                R.plurals.library_app_count, totalApps, totalApps), 13, 0xA6FFFFFF);
+                R.plurals.library_app_count, totalApps, totalApps), 13, palette.textSecondary);
         count.setSingleLine(true);
         header.addView(count, new LinearLayout.LayoutParams(-2, -2));
         // The launcher has no global supportsRtl: explicitly mirror this horizontal row.
@@ -444,7 +442,7 @@ final class AppLibraryDialog {
             count.setPadding(0, 0, dp(12), 0);
         }
         panel.addView(header, new LinearLayout.LayoutParams(-1, dp(44)));
-        instructions = text(hint(false), 13, 0xBBFFFFFF);
+        instructions = text(hint(false), 13, palette.textSecondary);
         instructions.setSingleLine(true);
         instructions.setEllipsize(TextUtils.TruncateAt.END);
         instructions.setPadding(dp(12), 0, dp(12), dp(6));
@@ -475,7 +473,7 @@ final class AppLibraryDialog {
         shelf.addView(list, new FrameLayout.LayoutParams(-1, -1));
         highlight = new GlassView(activity, null);
         highlight.setPalette(palette);
-        highlight.setRadius(dp(18));
+        highlight.setRadius(dp(TvOsTheme.ROW_RADIUS_DP));
         highlight.setAlpha(0f);
         highlight.setFocusable(false);
         highlight.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -604,8 +602,11 @@ final class AppLibraryDialog {
         if (spring != null) spring.cancel();
         View menuPanel = activity.getLayoutInflater().inflate(R.layout.popup_inputs, panel, false);
         menuPanel.setBackground(AppleTvUi.popupPanelDrawable(activity, palette));
+        boolean home = onHome.test(pkg);
+        HomeMenus.bindPopupHeader(activity, menuPanel, icons.get(pkg), label(app),
+                activity.getString(home ? R.string.library_on_home : R.string.library_add_home), palette);
         LinearLayout rows = menuPanel.findViewById(R.id.rows);
-        PopupWindow menu = new PopupWindow(menuPanel, dp(220), ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        PopupWindow menu = new PopupWindow(menuPanel, dp(248), ViewGroup.LayoutParams.WRAP_CONTENT, true);
         actionPopup = menu;
         menu.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         menu.setOutsideTouchable(true);
@@ -615,12 +616,12 @@ final class AppLibraryDialog {
             if (actionPopup == menu) actionPopup = null;
             restoreCardFocus();
         });
-        addAction(rows, R.string.library_open, () -> open(app));
-        boolean home = onHome.test(pkg);
-        addAction(rows, home ? R.string.library_remove_shortcut : R.string.library_add_home,
-                () -> changeHome(app, !home));
+        addAction(rows, R.drawable.ic_open, R.string.library_open, false, () -> open(app));
+        addAction(rows, home ? R.drawable.ic_delete : R.drawable.ic_dock,
+                home ? R.string.library_remove_shortcut : R.string.library_add_home,
+                home, () -> changeHome(app, !home));
         Intent info = SystemSettings.appInfo(activity, pkg);
-        if (info != null) addAction(rows, R.string.library_app_info, () -> {
+        if (info != null) addAction(rows, R.drawable.ic_info, R.string.library_app_info, false, () -> {
             closeImmediate();
             try {
                 if (animations && !reducedMotion && Motion.animatorsEnabled()) {
@@ -633,10 +634,10 @@ final class AppLibraryDialog {
                 Toast.makeText(activity, activity.getString(R.string.cant_open, label(app)), Toast.LENGTH_SHORT).show();
             }
         });
-        int menuWidth = dp(220);
+        int menuWidth = dp(248);
         for (int i = 0; i < rows.getChildCount(); i++) {
             TextView title = rows.getChildAt(i).findViewById(R.id.title);
-            menuWidth = Math.max(menuWidth, (int) Math.ceil(title.getPaint().measureText(title.getText().toString())) + dp(58));
+            menuWidth = Math.max(menuWidth, (int) Math.ceil(title.getPaint().measureText(title.getText().toString())) + dp(76));
             title.setEllipsize(TextUtils.TruncateAt.END);
         }
         menuWidth = Math.min(menuWidth, panel.getWidth() - dp(24));
@@ -650,42 +651,55 @@ final class AppLibraryDialog {
                 panelLocation[0] + panel.getWidth(), panelLocation[1] + panel.getHeight());
         int x = Math.max(screen.left + dp(12), Math.min(location[0] + anchor.getWidth() - dp(12), screen.right - menuWidth - dp(12)));
         int y = Math.max(screen.top + dp(12), Math.min(location[1] + dp(8), screen.bottom - menuPanel.getMeasuredHeight() - dp(12)));
-        if (animations && Motion.animatorsEnabled()) {
-            menuPanel.setAlpha(0f);
-            menuPanel.setPivotY(0f);
-            menuPanel.setScaleY(reducedMotion ? 1f : 0.95f);
-            menuPanel.setTranslationY(reducedMotion ? 0f : -dp(6));
-            menu.showAtLocation(activity.getWindow().getDecorView(), Gravity.TOP | Gravity.START, x, y);
-            HomeMenus.springIn(menuPanel, reducedMotion);
-        } else {
-            menuPanel.setAlpha(1f);
-            menuPanel.setScaleY(1f);
-            menuPanel.setTranslationY(0f);
-            menu.showAtLocation(activity.getWindow().getDecorView(), Gravity.TOP | Gravity.START, x, y);
-        }
+        menu.showAtLocation(activity.getWindow().getDecorView(), Gravity.TOP | Gravity.START, x, y);
+        Motion.animatePopupOpen(menuPanel, animations, reducedMotion);
         rows.getChildAt(0).requestFocus();
     }
 
-    private void addAction(LinearLayout rows, int label, Runnable action) {
+    private void addAction(LinearLayout rows, int iconRes, int label, boolean destructive, Runnable action) {
         View row = activity.getLayoutInflater().inflate(R.layout.item_input, rows, false);
         TextView titleView = row.findViewById(R.id.title);
         titleView.setText(label);
         row.setFocusableInTouchMode(true);
-        row.findViewById(R.id.icon).setVisibility(View.GONE);
+        ImageView icon = row.findViewById(R.id.icon);
+        if (iconRes != 0) {
+            icon.setImageResource(iconRes);
+            icon.setVisibility(View.VISIBLE);
+        } else {
+            icon.setVisibility(View.GONE);
+        }
         row.findViewById(R.id.dot).setVisibility(View.GONE);
         row.findViewById(R.id.status).setVisibility(View.GONE);
-        AppleTvUi.applyPopupRowVisual(activity, row, titleView, null, null, palette);
-        AppleTvUi.attachRowFocus(row, animations, reducedMotion, null);
+        AppleTvUi.applyPopupRowVisual(activity, row, titleView, null, iconRes != 0 ? icon : null, palette, destructive);
+        AppleTvUi.attachRowFocus(row, animations, reducedMotion,
+                Motion.POPUP_ROW_FOCUS_SCALE, Motion.POPUP_ROW_FOCUS_MS, null);
         row.setOnClickListener(v -> {
             UiFeedback.playClick(v);
             action.run();
         });
         rows.addView(row);
+        final boolean[] pressed = {false};
         row.setOnKeyListener((v, key, event) -> {
             int index = rows.indexOfChild(v);
-            return event.getAction() == KeyEvent.ACTION_DOWN && (key == KeyEvent.KEYCODE_DPAD_LEFT
+            if (event.getAction() == KeyEvent.ACTION_DOWN && (key == KeyEvent.KEYCODE_DPAD_LEFT
                     || key == KeyEvent.KEYCODE_DPAD_RIGHT || key == KeyEvent.KEYCODE_DPAD_UP && index == 0
-                    || key == KeyEvent.KEYCODE_DPAD_DOWN && index == rows.getChildCount() - 1);
+                    || key == KeyEvent.KEYCODE_DPAD_DOWN && index == rows.getChildCount() - 1)) {
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    if (event.getRepeatCount() == 0) pressed[0] = true;
+                    return true;
+                }
+                boolean activate = pressed[0];
+                pressed[0] = false;
+                if (activate && !event.isCanceled()) {
+                    UiFeedback.playClick(v);
+                    action.run();
+                }
+                return true;
+            }
+            return false;
         });
     }
 
@@ -721,14 +735,14 @@ final class AppLibraryDialog {
             icon.setId(R.id.icon);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             content.addView(icon, new LinearLayout.LayoutParams(dp(60), dp(60)));
-            TextView name = text("", 15, Color.WHITE);
+            TextView name = text("", 15, palette.textPrimary);
             name.setId(R.id.title);
             name.setGravity(Gravity.CENTER);
             name.setMaxLines(2);
             LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(-1, dp(44));
             nameParams.topMargin = dp(10);
             content.addView(name, nameParams);
-            TextView status = text("", 11, 0xBBFFFFFF);
+            TextView status = text("", 11, palette.textSecondary);
             status.setId(R.id.status);
             status.setGravity(Gravity.CENTER);
             status.setMaxLines(2);
@@ -752,7 +766,8 @@ final class AppLibraryDialog {
             boolean recent = !selectionMode && LibraryApps.recent(installTimes.getOrDefault(pkg, 0L), catalogTime);
             status.setText(home ? R.string.library_on_home : recent ? R.string.library_recent : R.string.library_add_home);
             status.setVisibility(home || !okOpens ? View.VISIBLE : View.INVISIBLE);
-            holder.itemView.setBackground(surface(home ? (palette.light ? 0x221E9E46 : 0x1475BBA4) : palette.tileTop, 18));
+            holder.itemView.setBackground(surface(home ? (palette.light ? 0xFFC5E8D5 : 0xFF18464F) : palette.rowTop,
+                    TvOsTheme.ROW_RADIUS_DP));
             TextView titleView = holder.itemView.findViewById(R.id.title);
             if (titleView != null) titleView.setTextColor(palette.textPrimary);
             status.setTextColor(palette.textSecondary);
@@ -765,7 +780,7 @@ final class AppLibraryDialog {
                 check.setLayoutParams(dotLp);
             }
             if (home) check.setBackgroundResource(R.drawable.library_check);
-            else check.setBackground(surface(0xFF70D9A0, 8));
+            else check.setBackground(surface(palette.statusOk, 8));
             check.setVisibility(home || recent ? View.VISIBLE : View.GONE);
             holder.itemView.setOnClickListener(v -> {
                 boolean onHomeNow = onHome.test(pkg);

@@ -370,4 +370,10 @@
     <string name="opt_size_large" translatable="false">Large (5)</string>
     <string name="opt_size_custom_fmt" translatable="false">Custom (%1$d)</string>
     <string name="opt_size_custom_choose" translatable="false">Custom (4–7 columns)</string>
+
+    <string name="qs_subtitle_home" translatable="false">Home</string>
+    <string name="tile_boost_short" translatable="false">Boost</string>
+    <string name="qs_boost_free_fmt" translatable="false">%1$d MB</string>
+    <string name="qs_sleep_min_fmt" translatable="false">%1$d min</string>
+    <string name="about_theme_native_blue" translatable="false">Native Blue</string>
 </resources>

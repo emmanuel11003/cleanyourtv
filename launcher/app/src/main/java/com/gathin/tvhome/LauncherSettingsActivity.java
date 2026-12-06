@@ -201,7 +201,7 @@ public final class LauncherSettingsActivity extends Activity {
 
         View previewFrame = findViewById(R.id.wallpaperPreviewFrame);
         if (previewFrame != null) {
-            final float r = AppleTvUi.dp(this, 14);
+            final float r = AppleTvUi.dp(this, TvOsTheme.ROW_RADIUS_DP);
             previewFrame.setOutlineProvider(new ViewOutlineProvider() {
                 @Override
                 public void getOutline(View view, Outline outline) {
@@ -380,7 +380,7 @@ public final class LauncherSettingsActivity extends Activity {
             settingsRoot.setBackground(AppleTvUi.screenBgDrawable(palette));
         }
         if (deviceHero != null) deviceHero.setPalette(palette);
-        if (heroIcon != null) heroIcon.setImageTintList(ColorStateList.valueOf(palette.textPrimary));
+        if (heroIcon != null) heroIcon.setImageTintList(ColorStateList.valueOf(palette.iconPrimary));
         if (heroHeading != null) heroHeading.setTextColor(palette.textPrimary);
         if (heroSummary != null) heroSummary.setTextColor(palette.textSecondary);
         if (wallpaperPreviewCaption != null) wallpaperPreviewCaption.setTextColor(palette.textSecondary);
@@ -453,12 +453,14 @@ public final class LauncherSettingsActivity extends Activity {
             return;
         }
         boolean rtl = getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-        long dur = config.reducedMotion ? Motion.REDUCED_MS : (direction > 0 ? 180L : 165L);
+        long dur = config.reducedMotion ? Motion.REDUCED_MS
+                : (direction > 0 ? Motion.SETTINGS_NAV_FWD_MS : Motion.SETTINGS_NAV_BACK_MS);
         if (rightPane != null) {
             rightPane.animate().cancel();
             rightPane.setAlpha(0f);
             float dx = config.reducedMotion ? 0f
-                    : AppleTvUi.dp(this, direction > 0 ? 28 : -24) * (rtl ? -1f : 1f);
+                    : AppleTvUi.dp(this, direction > 0 ? Motion.SETTINGS_NAV_TRAVEL_DP : -Motion.SETTINGS_NAV_TRAVEL_DP)
+                    * (rtl ? -1f : 1f);
             rightPane.setTranslationX(dx);
             rightPane.animate()
                     .alpha(1f)
@@ -765,31 +767,31 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private void buildRootScreen() {
-        addNavRow("cat_general", R.string.cat_general, null, () -> pushScreen(SCR_GENERAL));
-        addNavRow("cat_home_screen", R.string.cat_home_screen, null, () -> pushScreen(SCR_HOME_SCREEN));
-        addNavRow("cat_video_audio", R.string.cat_video_audio, null, () -> pushScreen(SCR_VIDEO_AUDIO));
-        addNavRow("cat_screensaver", R.string.cat_screensaver, null, () -> pushScreen(SCR_SCREENSAVER));
-        addNavRow("cat_notifications", R.string.cat_notifications, null, () -> pushScreen(SCR_NOTIFICATIONS));
-        addNavRow("cat_remotes_devices", R.string.cat_remotes_devices, null, () -> pushScreen(SCR_REMOTES_DEVICES));
-        addNavRow("cat_apps", R.string.cat_apps, null, () -> pushScreen(SCR_APPS));
-        addNavRow("cat_network", R.string.cat_network, null, () -> pushScreen(SCR_NETWORK));
-        addNavRow("cat_transfer_backup", R.string.cat_transfer_backup, null, () -> pushScreen(SCR_TRANSFER_BACKUP));
-        addNavRow("cat_system", R.string.cat_system, null, () -> pushScreen(SCR_SYSTEM));
+        addNavRow("cat_general", R.drawable.ic_settings, getString(R.string.cat_general), null, null, () -> pushScreen(SCR_GENERAL));
+        addNavRow("cat_home_screen", R.drawable.ic_apps, getString(R.string.cat_home_screen), null, null, () -> pushScreen(SCR_HOME_SCREEN));
+        addNavRow("cat_video_audio", R.drawable.ic_sound, getString(R.string.cat_video_audio), null, null, () -> pushScreen(SCR_VIDEO_AUDIO));
+        addNavRow("cat_screensaver", R.drawable.ic_screensaver, getString(R.string.cat_screensaver), null, null, () -> pushScreen(SCR_SCREENSAVER));
+        addNavRow("cat_notifications", R.drawable.ic_notifications, getString(R.string.cat_notifications), null, null, () -> pushScreen(SCR_NOTIFICATIONS));
+        addNavRow("cat_remotes_devices", R.drawable.ic_remote, getString(R.string.cat_remotes_devices), null, null, () -> pushScreen(SCR_REMOTES_DEVICES));
+        addNavRow("cat_apps", R.drawable.ic_apps, getString(R.string.cat_apps), null, null, () -> pushScreen(SCR_APPS));
+        addNavRow("cat_network", R.drawable.ic_wifi, getString(R.string.cat_network), null, null, () -> pushScreen(SCR_NETWORK));
+        addNavRow("cat_transfer_backup", R.drawable.ic_sync, getString(R.string.cat_transfer_backup), null, null, () -> pushScreen(SCR_TRANSFER_BACKUP));
+        addNavRow("cat_system", R.drawable.ic_boost, getString(R.string.cat_system), null, null, () -> pushScreen(SCR_SYSTEM));
     }
 
     private void buildGeneralScreen() {
-        addNavRow("sec_appearance", getString(R.string.sec_appearance), appearanceSummaryLabel(),
+        addNavRow("sec_appearance", R.drawable.ic_picture, getString(R.string.sec_appearance), appearanceSummaryLabel(),
                 "Light, Dark, Automatic appearance, Home screen size, wallpaper, motion, and sounds.",
                 () -> pushScreen(SCR_APPEARANCE));
-        addNavRow("sec_clock_header", getString(R.string.sec_clock_header), clockFormatLabel(config.clockFormat),
+        addNavRow("sec_clock_header", R.drawable.ic_timer, getString(R.string.sec_clock_header), clockFormatLabel(config.clockFormat),
                 "Clock 12/24-hour format and top header date styling.", () -> pushScreen(SCR_CLOCK_HEADER));
-        addNavRow("sec_accessibility", getString(R.string.sec_accessibility),
+        addNavRow("sec_accessibility", R.drawable.ic_info, getString(R.string.sec_accessibility),
                 config.reduceTransparency ? "Reduce Transparency On" : null,
                 getString(R.string.set_reduce_transparency_desc), () -> pushScreen(SCR_ACCESSIBILITY));
-        addNavRow("sys_language", "Language (Android Settings)", Locale.getDefault().getDisplayName(),
+        addNavRow("sys_language", R.drawable.ic_settings, "Language (Android Settings)", Locale.getDefault().getDisplayName(),
                 "Opens Android language preferences.", () -> launchAndroidSettings(Settings.ACTION_LOCALE_SETTINGS));
         if (cachedVersionShort == null) cachedVersionShort = TvOsTheme.versionShort(this);
-        addNavRow("sec_about", getString(R.string.sec_about), cachedVersionShort,
+        addNavRow("sec_about", R.drawable.ic_info, getString(R.string.sec_about), cachedVersionShort,
                 "Launcher version and TV hardware details.", () -> pushScreen(SCR_ABOUT));
     }
 
@@ -815,14 +817,35 @@ public final class LauncherSettingsActivity extends Activity {
 
     private void buildAppearanceScreen() {
         addSectionHeader("Theme & Sizing");
-        addNavRow("pick_appearance_mode", getString(R.string.set_appearance_mode), appearanceSummaryLabel(),
-                getString(R.string.set_appearance_desc), () -> pushScreen(SCR_APPEARANCE_MODE));
-        addNavRow("pick_home_size", getString(R.string.set_home_size), homeSizeSummaryLabel(),
-                getString(R.string.set_home_size_desc), () -> pushScreen(SCR_HOME_SIZE));
+        addInlineSelectorRow("pick_appearance_mode", R.drawable.ic_picture,
+                getString(R.string.set_appearance_mode), appearanceSummaryLabel(),
+                getString(R.string.set_appearance_desc), delta -> {
+                    String[] modes = {TvOsTheme.APPEARANCE_DARK, TvOsTheme.APPEARANCE_LIGHT, TvOsTheme.APPEARANCE_AUTO};
+                    String cur = TvOsTheme.normalizeAppearance(config.appearance);
+                    int idx = 0;
+                    for (int i = 0; i < modes.length; i++) if (modes[i].equals(cur)) { idx = i; break; }
+                    String next = modes[(idx + delta + modes.length) % modes.length];
+                    choices.edit().putString(Config.APPEARANCE_KEY, next).apply();
+                    markChanged();
+                    refreshSurfacePaletteInPlace();
+                    return appearanceSummaryLabel();
+                }, () -> pushScreen(SCR_APPEARANCE_MODE));
+        addInlineSelectorRow("pick_home_size", R.drawable.ic_apps,
+                getString(R.string.set_home_size), homeSizeSummaryLabel(),
+                getString(R.string.set_home_size_desc), delta -> {
+                    String cur = TvOsTheme.effectiveHomeSizePreset(config.homeSizePreset, config.columns);
+                    boolean nextLarge = !TvOsTheme.SIZE_LARGE.equals(cur);
+                    choices.edit()
+                            .putString(Config.HOME_SIZE_KEY, nextLarge ? TvOsTheme.SIZE_LARGE : TvOsTheme.SIZE_DEFAULT)
+                            .putInt("columns", nextLarge ? TvOsTheme.LARGE_PRESET_COLUMNS : TvOsTheme.DEFAULT_PRESET_COLUMNS)
+                            .apply();
+                    markChanged();
+                    return homeSizeSummaryLabel();
+                }, () -> pushScreen(SCR_HOME_SIZE));
 
         addSectionHeader("Wallpaper & Motion");
         boolean wpOn = isHomeWallpaperOn();
-        addSwitchRow("sw_home_wallpaper", getString(R.string.set_home_wallpaper), wpOn,
+        addSwitchRow("sw_home_wallpaper", R.drawable.ic_picture, getString(R.string.set_home_wallpaper), wpOn,
                 "Show wallpaper behind the Home screen grid.", v -> {
                     if (v) {
                         String prev = choices.getString(PREV_WALLPAPER_KEY, null);
@@ -841,26 +864,30 @@ public final class LauncherSettingsActivity extends Activity {
                     markChanged();
                 });
 
-        addNavRow("pick_wallpaper", getString(R.string.wallpaper_label), currentWallpaperLabel(),
+        addNavRow("pick_wallpaper", R.drawable.ic_picture, getString(R.string.wallpaper_label), currentWallpaperLabel(),
                 "Choose a wallpaper, pick an image from storage, or upload from your phone.",
                 () -> pushScreen(SCR_WALLPAPER_PICKER));
 
-        addNavRow("pick_wallpaper_dim", "Wallpaper Dimming", config.wallpaperDim + "%",
-                "Darken the Home wallpaper to improve app icon legibility.", () -> pushScreen(SCR_WALLPAPER_DIM));
+        addSliderRow("pick_wallpaper_dim", R.drawable.ic_picture, "Wallpaper Dimming", config.wallpaperDim,
+                0, 90, 10, "%", "Darken the Home wallpaper to improve app icon legibility.",
+                val -> {
+                    choices.edit().putInt("wallpaper_dim", val).apply();
+                    markChanged();
+                });
 
-        addSwitchRow("sw_animations", getString(R.string.animations), config.animations,
+        addSwitchRow("sw_animations", R.drawable.ic_boost, getString(R.string.animations), config.animations,
                 getString(R.string.animations_summary), v -> {
                     choices.edit().putBoolean("animations", v).apply();
                     markChanged();
                 });
 
-        addSwitchRow("sw_advanced_effects", getString(R.string.advanced_effects), config.advancedEffects,
+        addSwitchRow("sw_advanced_effects", R.drawable.ic_screensaver, getString(R.string.advanced_effects), config.advancedEffects,
                 getString(R.string.advanced_effects_summary), v -> {
                     choices.edit().putBoolean("advanced_effects", v).apply();
                     markChanged();
                 });
 
-        addSwitchRow("sw_interface_sounds", getString(R.string.set_interface_sounds),
+        addSwitchRow("sw_interface_sounds", R.drawable.ic_sound, getString(R.string.set_interface_sounds),
                 UiFeedback.isSoundsEnabled(this),
                 getString(R.string.ui_sounds_summary), v -> {
                     choices.edit().putBoolean(UiFeedback.KEY_UI_SOUNDS, v).apply();
@@ -868,7 +895,7 @@ public final class LauncherSettingsActivity extends Activity {
                     markChanged();
                 });
 
-        addNavRow("sec_glass_glow", "Glass & Glow Effects", null,
+        addNavRow("sec_glass_glow", R.drawable.ic_picture, "Glass & Glow Effects", null,
                 "Focus ring style, dock glow color, and time-of-day sky.", () -> pushScreen(SCR_GLASS_GLOW));
     }
 
@@ -876,7 +903,7 @@ public final class LauncherSettingsActivity extends Activity {
         String cur = TvOsTheme.normalizeAppearance(config.appearance);
         addChoiceRow("app_light", getString(R.string.opt_appearance_light),
                 TvOsTheme.APPEARANCE_LIGHT.equals(cur),
-                () -> setHeroSummaryText("Light Liquid Glass across Home, Settings, Control Center, and overlays."), () -> {
+                () -> setHeroSummaryText("Native Blue Light palette across Home, Settings, Quick Settings, and overlays."), () -> {
                     choices.edit().putString(Config.APPEARANCE_KEY, TvOsTheme.APPEARANCE_LIGHT).apply();
                     markChanged();
                     applyRootBackdrop();
@@ -884,7 +911,7 @@ public final class LauncherSettingsActivity extends Activity {
                 });
         addChoiceRow("app_dark", getString(R.string.opt_appearance_dark),
                 TvOsTheme.APPEARANCE_DARK.equals(cur),
-                () -> setHeroSummaryText("Dark Liquid Glass optimized for dim rooms and evening viewing."), () -> {
+                () -> setHeroSummaryText("Native Blue Dark navy palette optimized for TV rooms and evening viewing."), () -> {
                     choices.edit().putString(Config.APPEARANCE_KEY, TvOsTheme.APPEARANCE_DARK).apply();
                     markChanged();
                     applyRootBackdrop();
@@ -993,19 +1020,23 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private void buildGlassGlowScreen() {
-        addNavRow("glass_style_cycle", "Focus Highlight Style", config.glassStyle,
-                "Cycle between glass, rim, or halo highlight.", () -> {
-                    String next = Config.GLASS_DEFAULT.equals(config.glassStyle) ? Config.GLASS_RIM
-                            : (Config.GLASS_RIM.equals(config.glassStyle) ? Config.GLASS_HALO : Config.GLASS_DEFAULT);
+        addInlineSelectorRow("glass_style_cycle", 0, "Focus Highlight Style", config.glassStyle,
+                "Cycle between glass, rim, or halo highlight.", delta -> {
+                    String[] opts = {Config.GLASS_DEFAULT, Config.GLASS_RIM, Config.GLASS_HALO};
+                    int idx = 0;
+                    for (int i = 0; i < opts.length; i++) if (opts[i].equals(config.glassStyle)) { idx = i; break; }
+                    String next = opts[(idx + delta + opts.length) % opts.length];
                     choices.edit().putString("glass_style", next).apply();
-                    markChangedAndRefresh();
-                });
-        addNavRow("glow_style_cycle", "Ambient Glow Shape", config.glowStyle,
-                "Switch between radial and horizon glow shapes.", () -> {
+                    markChanged();
+                    return config.glassStyle;
+                }, null);
+        addInlineSelectorRow("glow_style_cycle", 0, "Ambient Glow Shape", config.glowStyle,
+                "Switch between radial and horizon glow shapes.", delta -> {
                     String next = Config.GLOW_RADIAL.equals(config.glowStyle) ? Config.GLOW_HORIZON : Config.GLOW_RADIAL;
                     choices.edit().putString("glow_style", next).apply();
-                    markChangedAndRefresh();
-                });
+                    markChanged();
+                    return config.glowStyle;
+                }, null);
         addSwitchRow("sw_ambient_glow", "Dock Ambient Glow", config.ambientGlow,
                 "Tint the background with the focused dock app's accent color.", v -> {
                     choices.edit().putBoolean("ambient_glow", v).apply();
@@ -1031,13 +1062,24 @@ public final class LauncherSettingsActivity extends Activity {
                     choices.edit().putBoolean("wallpaper_captions", v).apply();
                     markChanged();
                 });
-        addNavRow("pick_sky", "Time-of-Day Sky Glow", config.skyIntensity + "%",
-                "Subtle ambient sky gradient when no wallpaper is shown.", () -> pushScreen(SCR_SKY_INTENSITY));
+        addSliderRow("pick_sky", 0, "Time-of-Day Sky Glow", config.skyIntensity,
+                0, 100, 10, "%", "Subtle ambient sky gradient when no wallpaper is shown.",
+                val -> {
+                    choices.edit().putInt("sky_intensity", val).apply();
+                    markChanged();
+                });
     }
 
     private void buildClockHeaderScreen() {
-        addNavRow("pick_clock_format", "Clock Format", clockFormatLabel(config.clockFormat),
-                "Choose System, 12-hour, or 24-hour clock format.", () -> pushScreen(SCR_CLOCK_FORMAT));
+        addInlineSelectorRow("pick_clock_format", 0, "Clock Format", clockFormatLabel(config.clockFormat),
+                "Choose System, 12-hour, or 24-hour clock format.", delta -> {
+                    String[] opts = {"system", "12", "24"};
+                    int idx = "12".equals(config.clockFormat) ? 1 : ("24".equals(config.clockFormat) ? 2 : 0);
+                    String next = opts[(idx + delta + opts.length) % opts.length];
+                    choices.edit().putString(Config.CLOCK_FORMAT_KEY, next).apply();
+                    markChanged();
+                    return clockFormatLabel(config.clockFormat);
+                }, () -> pushScreen(SCR_CLOCK_FORMAT));
         addSwitchRow("sw_show_greeting", "Show Greeting", config.showGreeting,
                 "Show time-of-day greeting above the clock.", v -> {
                     choices.edit().putBoolean("show_greeting", v).apply();
@@ -1101,6 +1143,7 @@ public final class LauncherSettingsActivity extends Activity {
 
     private void buildAboutScreen() {
         addInfoRow("about_app", "Launcher", TvOsTheme.versionFull(this));
+        addInfoRow("about_theme_style", "Theme Style", getString(R.string.about_theme_native_blue));
         String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
         String mdl = Build.MODEL != null ? Build.MODEL.trim() : "";
         String deviceName = (!mfg.isEmpty() && mdl.toLowerCase(Locale.ROOT).startsWith(mfg.toLowerCase(Locale.ROOT)))
@@ -1151,14 +1194,36 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private void buildHomeLayoutScreen() {
-        addNavRow("pick_home_size_layout", getString(R.string.set_home_size), homeSizeSummaryLabel(),
-                getString(R.string.set_home_size_desc), () -> pushScreen(SCR_HOME_SIZE));
-        addNavRow("pick_columns", getString(R.string.columns_label), String.valueOf(config.columns),
-                "Number of app tiles shown per row (4 to 7).", () -> pushScreen(SCR_COLUMNS));
-        addNavRow("pick_rows_below", getString(R.string.rows_below_dock_label), String.valueOf(config.rowsBelowDock),
-                "Visible grid rows beneath the dock band (0 to 3).", () -> pushScreen(SCR_ROWS_BELOW));
-        addNavRow("pick_dock_opacity", getString(R.string.dock_opacity_label), config.dockOpacity + "%",
-                "Dock band transparency level.", () -> pushScreen(SCR_DOCK_OPACITY));
+        addInlineSelectorRow("pick_home_size_layout", 0, getString(R.string.set_home_size),
+                homeSizeSummaryLabel(), getString(R.string.set_home_size_desc), delta -> {
+                    String cur = TvOsTheme.effectiveHomeSizePreset(config.homeSizePreset, config.columns);
+                    boolean nextLarge = !TvOsTheme.SIZE_LARGE.equals(cur);
+                    choices.edit()
+                            .putString(Config.HOME_SIZE_KEY, nextLarge ? TvOsTheme.SIZE_LARGE : TvOsTheme.SIZE_DEFAULT)
+                            .putInt("columns", nextLarge ? TvOsTheme.LARGE_PRESET_COLUMNS : TvOsTheme.DEFAULT_PRESET_COLUMNS)
+                            .apply();
+                    markChanged();
+                    return homeSizeSummaryLabel();
+                }, () -> pushScreen(SCR_HOME_SIZE));
+        addInlineSelectorRow("pick_columns", 0, getString(R.string.columns_label),
+                String.valueOf(config.columns), "Number of app tiles shown per row (4 to 7).", delta -> {
+                    int next = Math.max(4, Math.min(7, config.columns + delta));
+                    choices.edit().putInt("columns", next).putString(Config.HOME_SIZE_KEY, TvOsTheme.SIZE_CUSTOM).apply();
+                    markChanged();
+                    return String.valueOf(config.columns);
+                }, () -> pushScreen(SCR_COLUMNS));
+        addInlineSelectorRow("pick_rows_below", 0, getString(R.string.rows_below_dock_label),
+                String.valueOf(config.rowsBelowDock), "Visible grid rows beneath the dock band (0 to 3).", delta -> {
+                    int next = Math.max(0, Math.min(3, config.rowsBelowDock + delta));
+                    choices.edit().putInt(Config.ROWS_BELOW_DOCK_KEY, next).apply();
+                    markChanged();
+                    return String.valueOf(config.rowsBelowDock);
+                }, () -> pushScreen(SCR_ROWS_BELOW));
+        addSliderRow("pick_dock_opacity", 0, getString(R.string.dock_opacity_label), config.dockOpacity,
+                30, 100, 10, "%", "Dock band transparency level.", val -> {
+                    choices.edit().putInt(Config.DOCK_OPACITY_KEY, val).apply();
+                    markChanged();
+                });
         addSwitchRow("sw_dock_row", "Separate Dock Row", config.dockRow,
                 "Keep the dock in its own dedicated row above the grid.", v -> {
                     choices.edit().putBoolean("dock_row", v).apply();
@@ -1238,25 +1303,31 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private void buildCinematicScreen() {
-        addSwitchRow("sw_cinematic_home", "Cinematic Top Shelf", config.cinematicHome,
+        addSwitchRow("sw_cinematic_home", R.drawable.ic_screensaver, "Cinematic Top Shelf", config.cinematicHome,
                 "Display large artwork backdrop behind the dock shelf.", v -> {
                     choices.edit().putBoolean("cinematic_home", v).apply();
                     markChanged();
                 });
-        addSwitchRow("sw_cinematic_dots", "Show Dock Position Dots", config.cinematicDots,
+        addSwitchRow("sw_cinematic_dots", R.drawable.ic_dock, "Show Dock Position Dots", config.cinematicDots,
                 "Display position dots under the focused shelf app title.", v -> {
                     choices.edit().putBoolean("cinematic_dots", v).apply();
                     markChanged();
                 });
-        addSwitchRow("sw_cinematic_white", "White Shelf Focus Ring", config.cinematicWhiteFocus,
+        addSwitchRow("sw_cinematic_white", R.drawable.ic_picture, "White Shelf Focus Ring", config.cinematicWhiteFocus,
                 "Keep focus border crisp white instead of app accent color.", v -> {
                     choices.edit().putBoolean("cinematic_white_focus", v).apply();
                     markChanged();
                 });
-        addNavRow("pick_cinematic_art", "Shelf Artwork Opacity", config.cinematicArt + "%",
-                "Opacity of focused app artwork on the shelf.", () -> pushScreen(SCR_CINEMATIC_ART));
-        addNavRow("pick_cinematic_scrim", "Shelf Dark Scrim", config.cinematicScrim + "%",
-                "Strength of the dark readability scrim behind shelf text.", () -> pushScreen(SCR_CINEMATIC_SCRIM));
+        addSliderRow("pick_cinematic_art", R.drawable.ic_picture, "Shelf Artwork Opacity", config.cinematicArt,
+                0, 100, 10, "%", "Opacity of focused app artwork on the shelf.", val -> {
+                    choices.edit().putInt("cinematic_art", val).apply();
+                    markChanged();
+                });
+        addSliderRow("pick_cinematic_scrim", R.drawable.ic_picture, "Shelf Dark Scrim", config.cinematicScrim,
+                0, 100, 10, "%", "Strength of the dark readability scrim behind shelf text.", val -> {
+                    choices.edit().putInt("cinematic_scrim", val).apply();
+                    markChanged();
+                });
     }
 
     private void buildLibraryOptionsScreen() {
@@ -1363,7 +1434,7 @@ public final class LauncherSettingsActivity extends Activity {
 
     private void buildScreensaverScreen() {
         boolean idleOn = config.homeIdleClockMinutes > 0;
-        addSwitchRow("sw_ss_idle", getString(R.string.set_ss_start_idle), idleOn,
+        addSwitchRow("sw_ss_idle", R.drawable.ic_timer, getString(R.string.set_ss_start_idle), idleOn,
                 getString(R.string.screensaver_summary), v -> {
                     int mins = v ? (config.homeIdleClockMinutes > 0 ? config.homeIdleClockMinutes : 5) : 0;
                     choices.edit()
@@ -1374,44 +1445,64 @@ public final class LauncherSettingsActivity extends Activity {
                 });
 
         boolean showCalendar = "calendar".equals(choices.getString(Config.SCREENSAVER_STYLE_KEY, "calendar"));
-        addSwitchRow("sw_ss_calendar", getString(R.string.set_ss_show_calendar), showCalendar,
+        addSwitchRow("sw_ss_calendar", R.drawable.ic_screensaver, getString(R.string.set_ss_show_calendar), showCalendar,
                 getString(R.string.screensaver_calendar_summary), v -> {
                     choices.edit().putString(Config.SCREENSAVER_STYLE_KEY, v ? "calendar" : "clock").apply();
                     markChanged();
                 });
 
-        addNavRow("pick_ss_timeout", "Idle Timeout",
+        addInlineSelectorRow("pick_ss_timeout", R.drawable.ic_timer, "Idle Timeout",
                 config.homeIdleClockMinutes <= 0 ? getString(R.string.opt_off) : config.homeIdleClockMinutes + " min",
-                "Minutes of inactivity on Home before Screen Saver starts.", () -> pushScreen(SCR_SS_IDLE_TIMEOUT));
+                "Minutes of inactivity on Home before Screen Saver starts.", delta -> {
+                    int[] steps = {0, 1, 2, 5, 10, 15, 30};
+                    int idx = 0;
+                    for (int i = 0; i < steps.length; i++) if (steps[i] == config.homeIdleClockMinutes) { idx = i; break; }
+                    int next = steps[(idx + delta + steps.length) % steps.length];
+                    choices.edit().putBoolean("screensaver_enabled", next > 0).putInt("home_idle_clock_minutes", next).apply();
+                    markChanged();
+                    return config.homeIdleClockMinutes <= 0 ? getString(R.string.opt_off) : config.homeIdleClockMinutes + " min";
+                }, () -> pushScreen(SCR_SS_IDLE_TIMEOUT));
 
-        addNavRow("pick_ss_bg", getString(R.string.set_ss_background), currentScreensaverBgLabel(),
-                "Choose between Black, Glow, or Wallpaper behind the Screen Saver clock.",
-                () -> pushScreen(SCR_SS_BACKGROUND));
+        addInlineSelectorRow("pick_ss_bg", R.drawable.ic_screensaver, getString(R.string.set_ss_background),
+                currentScreensaverBgLabel(), "Choose between Black, Glow, or Wallpaper behind the Screen Saver clock.",
+                delta -> {
+                    String[] bgs = {"black", "glow", "wallpaper"};
+                    String cur = effectiveScreensaverBg();
+                    int idx = 0;
+                    for (int i = 0; i < bgs.length; i++) if (bgs[i].equals(cur)) { idx = i; break; }
+                    String next = bgs[(idx + delta + bgs.length) % bgs.length];
+                    choices.edit().putString(Config.SCREENSAVER_BG_KEY, next).apply();
+                    markChanged();
+                    return currentScreensaverBgLabel();
+                }, () -> pushScreen(SCR_SS_BACKGROUND));
 
-        addNavRow("pick_ss_wp", "Screensaver Wallpaper", currentScreensaverWallpaperLabel(),
+        addNavRow("pick_ss_wp", R.drawable.ic_picture, "Screensaver Wallpaper", currentScreensaverWallpaperLabel(),
                 "Choose custom screensaver artwork or upload from your phone.",
                 () -> pushScreen(SCR_SS_WALLPAPER_PICKER));
 
-        addNavRow("pick_ss_dim", "Screensaver Dimming", config.clockWallpaperDim + "%",
-                "Darken wallpaper behind the Screen Saver clock.", () -> pushScreen(SCR_SS_DIM));
+        addSliderRow("pick_ss_dim", R.drawable.ic_screensaver, "Screensaver Dimming", config.clockWallpaperDim,
+                0, 90, 10, "%", "Darken wallpaper behind the Screen Saver clock.", val -> {
+                    choices.edit().putInt("clock_wallpaper_dim", val).apply();
+                    markChanged();
+                });
 
-        addSwitchRow("sw_ss_glow", "Ambient Color Glow", config.clockGlow,
+        addSwitchRow("sw_ss_glow", R.drawable.ic_screensaver, "Ambient Color Glow", config.clockGlow,
                 "Slowly shifting ambient glow when using Glow mode.", v -> {
                     choices.edit().putBoolean("clock_glow", v).apply();
                     markChanged();
                 });
 
-        addSwitchRow("sw_ss_back_clock", "Back on Home Opens Screen Saver", config.backOpensClock,
+        addSwitchRow("sw_ss_back_clock", R.drawable.ic_remote, "Back on Home Opens Screen Saver", config.backOpensClock,
                 "Pressing Back on the Home screen opens the Screen Saver.", v -> {
                     choices.edit().putBoolean("back_opens_clock", v).apply();
                     markChanged();
                 });
 
-        addActionRow("act_ss_now", "Start Screen Saver Now", null,
+        addActionRow("act_ss_now", R.drawable.ic_screensaver, "Start Screen Saver Now", null,
                 "Preview CleanYourTV Clock Screen Saver immediately.",
                 () -> launchOwnedExternal(new Intent(this, ClockActivity.class)));
 
-        addNavRow("android_dream", "Screen Saver Settings (Android)", null,
+        addNavRow("android_dream", R.drawable.ic_settings, "Screen Saver Settings (Android)", null,
                 "Select the system Daydream / Screen Saver in Android TV settings.",
                 () -> launchAndroidSettings(Settings.ACTION_DREAM_SETTINGS));
     }
@@ -1658,23 +1749,41 @@ public final class LauncherSettingsActivity extends Activity {
 
     private void buildSystemScreen() {
         int sleepMin = SleepTimer.minutesLeft(this);
-        addNavRow("sys_sleep_timer", getString(R.string.tile_sleep_timer),
+        addInlineSelectorRow("sys_sleep_timer", R.drawable.ic_timer, getString(R.string.tile_sleep_timer),
                 sleepMin > 0 ? sleepMin + " min" : getString(R.string.opt_off),
-                "Automatically turn off or open Screen Saver after the selected duration.",
-                () -> pushScreen(SCR_SLEEP_TIMER));
+                "Automatically turn off or open Screen Saver after the selected duration.", delta -> {
+                    int cur = SleepTimer.chosen(this);
+                    int next = delta < 0 ? SleepTimer.prev(cur) : SleepTimer.next(cur);
+                    SleepTimer.set(this, next);
+                    return next > 0 ? next + " min" : getString(R.string.opt_off);
+                }, () -> pushScreen(SCR_SLEEP_TIMER));
 
-        addNavRow("sys_startup_dest", getString(R.string.set_startup_dest), startupDestLabel(),
-                "Choose where CleanYourTV lands on the first launch after boot.",
-                () -> pushScreen(SCR_STARTUP_DEST));
+        addInlineSelectorRow("sys_startup_dest", R.drawable.ic_open, getString(R.string.set_startup_dest),
+                startupDestLabel(), "Choose where CleanYourTV lands on the first launch after boot.", delta -> {
+                    String appPkg = choices.getString(OpenOnStart.KEY, "");
+                    String[] opts = appPkg.isEmpty()
+                            ? new String[]{Config.STARTUP_HOME, Config.STARTUP_LIVE_TV}
+                            : new String[]{Config.STARTUP_HOME, Config.STARTUP_LIVE_TV, Config.STARTUP_APP};
+                    String cur = effectiveStartupDest();
+                    int idx = 0;
+                    for (int i = 0; i < opts.length; i++) if (opts[i].equals(cur)) { idx = i; break; }
+                    String next = opts[(idx + delta + opts.length) % opts.length];
+                    choices.edit()
+                            .putString(Config.STARTUP_DEST_KEY, next)
+                            .putBoolean("boot_to_live_tv", Config.STARTUP_LIVE_TV.equals(next))
+                            .apply();
+                    markChanged();
+                    return startupDestLabel();
+                }, () -> pushScreen(SCR_STARTUP_DEST));
 
-        addSwitchRow("sw_open_on_wake", getString(R.string.set_open_on_wake), config.openOnStartOnWake,
+        addSwitchRow("sw_open_on_wake", R.drawable.ic_power, getString(R.string.set_open_on_wake), config.openOnStartOnWake,
                 "Open the selected app or destination when the TV wakes from standby (independent of Startup Destination).",
                 v -> {
                     choices.edit().putBoolean("open_on_start_on_wake", v).apply();
                     markChanged();
                 });
 
-        addNavRow("sys_ram", "Memory & RAM Cleaner", null,
+        addNavRow("sys_ram", R.drawable.ic_boost, "Memory & RAM Cleaner", null,
                 "View memory usage and stop background apps to free RAM.", () -> {
                     pendingFocusKey = "sys_ram";
                     pendingScrollY = settingsScroll.getScrollY();
@@ -1682,12 +1791,12 @@ public final class LauncherSettingsActivity extends Activity {
                 });
 
         boolean helperOn = HomeKeyService.bound() != null || InputKeyService.bound() != null;
-        addNavRow("sys_a11y_svc", "Accessibility Key Helpers (Android)",
+        addNavRow("sys_a11y_svc", R.drawable.ic_remote, "Accessibility Key Helpers (Android)",
                 helperOn ? "Running" : "Off",
                 "Manage Home and Input remote button accessibility services in Android.",
                 () -> launchAndroidSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
 
-        addActionRow("sys_restart", getString(R.string.power_menu), null,
+        addActionRow("sys_restart", R.drawable.ic_power, getString(R.string.power_menu), null,
                 "Open the Android TV power / restart dialog.", () -> {
                     HomeKeyService svc = HomeKeyService.bound();
                     if (svc != null && svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)) {
@@ -1696,11 +1805,11 @@ public final class LauncherSettingsActivity extends Activity {
                     Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
                 });
 
-        addNavRow("sys_android_settings", getString(R.string.tv_settings), null,
+        addNavRow("sys_android_settings", R.drawable.ic_settings, getString(R.string.tv_settings), null,
                 "Open Android TV's built-in System Settings.",
                 () -> launchAndroidSettings(Settings.ACTION_SETTINGS));
 
-        addNavRow("sys_advanced", getString(R.string.sec_advanced), null,
+        addNavRow("sys_advanced", R.drawable.ic_settings, getString(R.string.sec_advanced), null,
                 "Startup network wait and Device Compatibility overrides.",
                 () -> pushScreen(SCR_ADVANCED));
     }
@@ -1887,61 +1996,183 @@ public final class LauncherSettingsActivity extends Activity {
     // ---- Row Factory ----
 
     private View addNavRow(String key, int titleRes, String value, Runnable onClick) {
-        return addNavRow(key, getString(titleRes), value, null, onClick);
+        return addNavRow(key, 0, getString(titleRes), value, null, onClick);
     }
 
     private View addNavRow(String key, String title, String value, String desc, Runnable onClick) {
-        return createRow(key, title, value, desc, RowKind.CHEVRON, false, onClick, null);
+        return addNavRow(key, 0, title, value, desc, onClick);
+    }
+
+    private View addNavRow(String key, int iconRes, String title, String value, String desc, Runnable onClick) {
+        return createRow(key, iconRes, title, value, desc, RowKind.CHEVRON, false, onClick, null);
     }
 
     private View addActionRow(String key, String title, String value, String desc, Runnable onClick) {
-        return createRow(key, title, value, desc, RowKind.ACTION, false, onClick, null);
+        return createRow(key, 0, title, value, desc, RowKind.ACTION, false, onClick, null);
+    }
+
+    private View addActionRow(String key, int iconRes, String title, String value, String desc, Runnable onClick) {
+        return createRow(key, iconRes, title, value, desc, RowKind.ACTION, false, onClick, null);
     }
 
     private View addInfoRow(String key, String title, String value) {
-        return createRow(key, title, value, null, RowKind.ACTION, false, null, null);
+        return createRow(key, 0, title, value, null, RowKind.ACTION, false, null, null);
     }
 
     private View addChoiceRow(String key, String title, boolean checked, Runnable onFocused, Runnable onClick) {
-        return createRow(key, title, null, null, checked ? RowKind.CHECKED : RowKind.ACTION, false, onClick, onFocused);
+        return createRow(key, 0, title, null, null, checked ? RowKind.CHECKED : RowKind.ACTION, checked, onClick, onFocused);
     }
 
     private interface BoolCallback {
         void onToggle(boolean nextValue);
     }
 
+    private interface StepSelector {
+        String onStep(int delta);
+    }
+
     private void addSectionHeader(String label) {
         TextView tv = new TextView(this);
         tv.setText(label.toUpperCase(Locale.getDefault()));
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         tv.setTypeface(AppleTvUi.sansMedium());
         tv.setLetterSpacing(0.06f);
         tv.setTextColor(palette.textMuted);
         tv.setFocusable(false);
         tv.setClickable(false);
-        tv.setPaddingRelative(AppleTvUi.dp(this, 16), AppleTvUi.dp(this, renderedRows.isEmpty() ? 2 : 10),
-                AppleTvUi.dp(this, 16), AppleTvUi.dp(this, 4));
+        tv.setPaddingRelative(AppleTvUi.dp(this, 2), AppleTvUi.dp(this, renderedRows.isEmpty() ? 2 : 18),
+                AppleTvUi.dp(this, 2), AppleTvUi.dp(this, 8));
         settingsRows.addView(tv);
     }
 
-    private void addSwitchRow(String key, String title, boolean initialValue, String desc, BoolCallback onToggle) {
-        final boolean[] state = {initialValue};
+    private void addSliderRow(String key, int iconRes, String title, int value, int min, int max, int step,
+                              String unitSuffix, String desc, NativeBlueSliderView.OnValueChangedListener onChange) {
+        NativeBlueSliderView slider = new NativeBlueSliderView(
+                this, key, iconRes, title, value, min, max, step, unitSuffix,
+                palette, config.animations, config.reducedMotion, desc,
+                (v, hasFocus) -> {
+                    if (hasFocus && desc != null && heroSummary != null && submenuHeroBox.getVisibility() == View.VISIBLE) {
+                        heroSummary.setText(desc);
+                    }
+                },
+                onChange);
+        settingsRows.addView(slider);
+        renderedRows.add(slider);
+    }
+
+    private void addInlineSelectorRow(String key, int iconRes, String title, String initialValue,
+                                      String desc, StepSelector onStep, Runnable onOk) {
         LinearLayout row = makeBaseRowLayout(key);
+        addOptionalLeftIcon(row, iconRes);
 
         TextView titleView = makeTitleView(title);
         row.addView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView valueView = makeValueView(getString(state[0] ? R.string.opt_on : R.string.opt_off));
+        ImageView leftArrow = makeInlineArrow(R.drawable.ic_chevron_left);
+        LinearLayout.LayoutParams lLp = (LinearLayout.LayoutParams) leftArrow.getLayoutParams();
+        lLp.setMarginStart(AppleTvUi.dp(this, 12));
+        leftArrow.setLayoutParams(lLp);
+        row.addView(leftArrow);
+
+        TextView valueView = makeValueView(initialValue);
+        valueView.setGravity(Gravity.CENTER);
+        valueView.setMinWidth(AppleTvUi.dp(this, 68));
+        LinearLayout.LayoutParams vLp = (LinearLayout.LayoutParams) valueView.getLayoutParams();
+        vLp.setMarginStart(AppleTvUi.dp(this, 8));
+        vLp.setMarginEnd(AppleTvUi.dp(this, 8));
+        valueView.setLayoutParams(vLp);
+        valueView.setTag("inline_value");
         row.addView(valueView);
 
-        View indicator = new View(this);
-        indicator.setDuplicateParentStateEnabled(true);
-        int w = AppleTvUi.dp(this, 22);
-        int h = AppleTvUi.dp(this, 12);
-        LinearLayout.LayoutParams indLp = new LinearLayout.LayoutParams(w, h);
-        indLp.setMarginStart(AppleTvUi.dp(this, 10));
-        indicator.setBackground(AppleTvUi.switchTrackDrawable(this, palette, state[0]));
-        row.addView(indicator, indLp);
+        ImageView rightArrow = makeInlineArrow(R.drawable.ic_chevron_right);
+        row.addView(rightArrow);
+
+        row.setContentDescription(title + ", " + initialValue);
+        AppleTvUi.applyRowVisual(this, row, titleView, valueView, null, palette);
+        AppleTvUi.attachRowFocus(row, config.animations, config.reducedMotion,
+                Motion.ROW_FOCUS_SCALE, Motion.ROW_FOCUS_MS, (v, hasFocus) -> {
+                    if (hasFocus && desc != null && heroSummary != null && submenuHeroBox.getVisibility() == View.VISIBLE) {
+                        heroSummary.setText(desc);
+                    }
+                });
+
+        row.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            boolean rtl = v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            int decKey = rtl ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
+            int incKey = rtl ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
+            if (keyCode == decKey || keyCode == incKey) {
+                UiFeedback.playFocus(v.getContext());
+                String nextVal = onStep != null ? onStep.onStep(keyCode == incKey ? 1 : -1) : null;
+                if (nextVal != null) {
+                    valueView.setText(nextVal);
+                    row.setContentDescription(title + ", " + nextVal);
+                }
+                return true;
+            }
+            return false;
+        });
+
+        row.setOnClickListener(v -> {
+            UiFeedback.playClick(v);
+            if (onOk != null) {
+                onOk.run();
+            } else if (onStep != null) {
+                String nextVal = onStep.onStep(1);
+                if (nextVal != null) {
+                    valueView.setText(nextVal);
+                    row.setContentDescription(title + ", " + nextVal);
+                }
+            }
+        });
+
+        settingsRows.addView(row);
+        renderedRows.add(row);
+    }
+
+    private ImageView makeInlineArrow(int resId) {
+        ImageView arrow = new ImageView(this);
+        arrow.setTag("inline_arrow");
+        arrow.setImageResource(resId);
+        arrow.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        arrow.setImageTintList(AppleTvUi.rowValueColors(palette));
+        arrow.setImageTintMode(android.graphics.PorterDuff.Mode.SRC_IN);
+        arrow.setDuplicateParentStateEnabled(true);
+        int sz = AppleTvUi.dp(this, 15);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sz, sz);
+        arrow.setLayoutParams(lp);
+        return arrow;
+    }
+
+    private void addOptionalLeftIcon(LinearLayout row, int iconRes) {
+        if (iconRes == 0) return;
+        ImageView icon = new ImageView(this);
+        icon.setTag("left_icon");
+        icon.setImageResource(iconRes);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setImageTintList(AppleTvUi.tileIconColors(palette));
+        icon.setImageTintMode(android.graphics.PorterDuff.Mode.SRC_IN);
+        icon.setDuplicateParentStateEnabled(true);
+        int sz = AppleTvUi.dp(this, 22);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(sz, sz);
+        iLp.setMarginEnd(AppleTvUi.dp(this, 12));
+        row.addView(icon, iLp);
+    }
+
+    private void addSwitchRow(String key, String title, boolean initialValue, String desc, BoolCallback onToggle) {
+        addSwitchRow(key, 0, title, initialValue, desc, onToggle);
+    }
+
+    private void addSwitchRow(String key, int iconRes, String title, boolean initialValue, String desc, BoolCallback onToggle) {
+        final boolean[] state = {initialValue};
+        LinearLayout row = makeBaseRowLayout(key);
+        addOptionalLeftIcon(row, iconRes);
+
+        TextView titleView = makeTitleView(title);
+        row.addView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        View indicator = AppleTvUi.buildSwitchWidget(this, palette, state[0]);
+        row.addView(indicator);
 
         row.setContentDescription(title + ", " + getString(state[0] ? R.string.opt_on : R.string.opt_off));
         row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -1954,33 +2185,22 @@ public final class LauncherSettingsActivity extends Activity {
             }
         });
 
-        AppleTvUi.applyRowVisual(this, row, titleView, valueView, null, palette);
-        AppleTvUi.attachRowFocus(row, config.animations, config.reducedMotion, (v, hasFocus) -> {
-            if (hasFocus && desc != null && heroSummary != null && submenuHeroBox.getVisibility() == View.VISIBLE) {
-                heroSummary.setText(desc);
-            }
-        });
+        AppleTvUi.applyRowVisual(this, row, titleView, null, null, palette);
+        AppleTvUi.attachRowFocus(row, config.animations, config.reducedMotion,
+                Motion.ROW_FOCUS_SCALE, Motion.ROW_FOCUS_MS, (v, hasFocus) -> {
+                    if (hasFocus && desc != null && heroSummary != null && submenuHeroBox.getVisibility() == View.VISIBLE) {
+                        heroSummary.setText(desc);
+                    }
+                });
 
-        indicator.setTag("switch_indicator");
         row.setTag(R.id.settingsRows, state);
         row.setOnClickListener(v -> {
             UiFeedback.playClick(v);
             state[0] = !state[0];
             String stateStr = getString(state[0] ? R.string.opt_on : R.string.opt_off);
-            valueView.setText(stateStr);
             row.setContentDescription(title + ", " + stateStr);
-            indicator.setBackground(AppleTvUi.switchTrackDrawable(this, palette, state[0]));
-            if (config.animations && !config.reducedMotion && Motion.animatorsEnabled()) {
-                indicator.animate().cancel();
-                indicator.setScaleX(0.86f);
-                indicator.setScaleY(0.86f);
-                indicator.animate()
-                        .scaleX(1f)
-                        .scaleY(1f)
-                        .setDuration(110L)
-                        .setInterpolator(Motion.EASE_OUT)
-                        .start();
-            }
+            AppleTvUi.updateSwitchWidget(indicator, palette, state[0],
+                    config.animations && !config.reducedMotion);
             row.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED);
             onToggle.onToggle(state[0]);
         });
@@ -1991,9 +2211,10 @@ public final class LauncherSettingsActivity extends Activity {
 
     private enum RowKind { CHEVRON, CHECKED, ACTION }
 
-    private View createRow(String key, String title, String value, String desc, RowKind kind,
+    private View createRow(String key, int iconRes, String title, String value, String desc, RowKind kind,
                            boolean checked, Runnable onClick, Runnable onFocused) {
         LinearLayout row = makeBaseRowLayout(key);
+        addOptionalLeftIcon(row, iconRes);
 
         TextView titleView = makeTitleView(title);
         row.addView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -2029,14 +2250,15 @@ public final class LauncherSettingsActivity extends Activity {
         });
 
         AppleTvUi.applyRowVisual(this, row, titleView, valueView, trailing, palette);
-        AppleTvUi.attachRowFocus(row, config.animations, config.reducedMotion, (v, hasFocus) -> {
-            if (hasFocus) {
-                if (desc != null && heroSummary != null && submenuHeroBox.getVisibility() == View.VISIBLE) {
-                    heroSummary.setText(desc);
-                }
-                if (onFocused != null) onFocused.run();
-            }
-        });
+        AppleTvUi.attachRowFocus(row, config.animations, config.reducedMotion,
+                Motion.ROW_FOCUS_SCALE, Motion.ROW_FOCUS_MS, (v, hasFocus) -> {
+                    if (hasFocus) {
+                        if (desc != null && heroSummary != null && submenuHeroBox.getVisibility() == View.VISIBLE) {
+                            heroSummary.setText(desc);
+                        }
+                        if (onFocused != null) onFocused.run();
+                    }
+                });
 
         row.setOnClickListener(v -> {
             if (onClick != null) {
@@ -2071,15 +2293,15 @@ public final class LauncherSettingsActivity extends Activity {
         row.setTag(key);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(AppleTvUi.dp(this, 38));
-        row.setPaddingRelative(AppleTvUi.dp(this, 16), AppleTvUi.dp(this, 7),
-                AppleTvUi.dp(this, 14), AppleTvUi.dp(this, 7));
+        row.setMinimumHeight(AppleTvUi.dp(this, TvOsTheme.MIN_ROW_HEIGHT_DP));
+        row.setPaddingRelative(AppleTvUi.dp(this, 16), AppleTvUi.dp(this, 10),
+                AppleTvUi.dp(this, 16), AppleTvUi.dp(this, 10));
         row.setFocusable(true);
         row.setClickable(true);
         row.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = AppleTvUi.dp(this, 5);
+        lp.bottomMargin = AppleTvUi.dp(this, 6);
         row.setLayoutParams(lp);
         return row;
     }
@@ -2087,8 +2309,8 @@ public final class LauncherSettingsActivity extends Activity {
     private TextView makeTitleView(String title) {
         TextView tv = new TextView(this);
         tv.setText(title);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
-        tv.setTypeface(AppleTvUi.sansRegular());
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
+        tv.setTypeface(AppleTvUi.sansMedium());
         boolean largeText = getResources().getConfiguration().fontScale > 1.15f;
         if (largeText) {
             tv.setMaxLines(2);
@@ -2103,11 +2325,11 @@ public final class LauncherSettingsActivity extends Activity {
     private TextView makeValueView(String value) {
         TextView tv = new TextView(this);
         tv.setText(value);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         tv.setTypeface(AppleTvUi.sansRegular());
         tv.setSingleLine(true);
         tv.setEllipsize(TextUtils.TruncateAt.END);
-        tv.setMaxWidth(AppleTvUi.dp(this, 180));
+        tv.setMaxWidth(AppleTvUi.dp(this, 190));
         tv.setDuplicateParentStateEnabled(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2128,20 +2350,31 @@ public final class LauncherSettingsActivity extends Activity {
         animateTransitions = config.animations && !config.reducedMotion;
     }
 
-    /** Updates row/backdrop visuals in-place (e.g. Reduce Transparency) without rebuilding views or moving focus. */
+    /** Updates row/backdrop visuals in-place (e.g. Appearance/Reduce Transparency) without rebuilding views or moving focus. */
     private void refreshSurfacePaletteInPlace() {
         applyRootBackdrop();
         for (View row : renderedRows) {
+            if (row instanceof NativeBlueSliderView) {
+                ((NativeBlueSliderView) row).setPalette(palette);
+                continue;
+            }
             if (!(row instanceof ViewGroup)) continue;
             ViewGroup vg = (ViewGroup) row;
             TextView titleView = null;
             TextView valueView = null;
             ImageView trailing = null;
+            ImageView leftIcon = null;
             View switchInd = null;
+            List<ImageView> inlineArrows = null;
             for (int i = 0; i < vg.getChildCount(); i++) {
                 View c = vg.getChildAt(i);
                 if ("switch_indicator".equals(c.getTag())) {
                     switchInd = c;
+                } else if ("left_icon".equals(c.getTag()) && c instanceof ImageView) {
+                    leftIcon = (ImageView) c;
+                } else if ("inline_arrow".equals(c.getTag()) && c instanceof ImageView) {
+                    if (inlineArrows == null) inlineArrows = new ArrayList<>(2);
+                    inlineArrows.add((ImageView) c);
                 } else if (c instanceof TextView) {
                     if (titleView == null) titleView = (TextView) c;
                     else valueView = (TextView) c;
@@ -2150,10 +2383,20 @@ public final class LauncherSettingsActivity extends Activity {
                 }
             }
             AppleTvUi.applyRowVisual(this, row, titleView, valueView, trailing, palette);
+            if (leftIcon != null) {
+                leftIcon.setImageTintList(AppleTvUi.tileIconColors(palette));
+                leftIcon.setImageTintMode(android.graphics.PorterDuff.Mode.SRC_IN);
+            }
+            if (inlineArrows != null) {
+                for (ImageView arr : inlineArrows) {
+                    arr.setImageTintList(AppleTvUi.rowValueColors(palette));
+                    arr.setImageTintMode(android.graphics.PorterDuff.Mode.SRC_IN);
+                }
+            }
             if (switchInd != null) {
                 Object st = row.getTag(R.id.settingsRows);
                 boolean on = (st instanceof boolean[]) && ((boolean[]) st)[0];
-                switchInd.setBackground(AppleTvUi.switchTrackDrawable(this, palette, on));
+                AppleTvUi.updateSwitchWidget(switchInd, palette, on, false);
             }
         }
     }
