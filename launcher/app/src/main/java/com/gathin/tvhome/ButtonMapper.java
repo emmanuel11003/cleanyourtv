@@ -42,6 +42,7 @@ public final class ButtonMapper {
     private static final String PUBLIC_BACKUP_DIR = "CleanYourTV";
     private static final Object BACKUP_LOCK = new Object();
     private static volatile boolean restoredChecked;
+    private static volatile boolean capturingKey;
     private static volatile Map<Integer, String> cachedMappings;
     public static final String ACTION_QUICK_SETTINGS = "action:quick_settings";
     public static final String ACTION_NOTIFICATIONS = "action:notifications";
@@ -164,10 +165,20 @@ public final class ButtonMapper {
         });
     }
 
+    /** Credential-encrypted preferences are unreadable before the first unlock (Direct Boot). */
+    private static boolean storageLocked(Context ctx) {
+        try {
+            android.os.UserManager um = ctx.getSystemService(android.os.UserManager.class);
+            return um != null && !um.isUserUnlocked();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     private static Map<Integer, String> getCachedMappings(Context ctx) {
         Map<Integer, String> map = cachedMappings;
         if (map != null) return map;
-        if (ctx == null) return Collections.emptyMap();
+        if (ctx == null || storageLocked(ctx)) return Collections.emptyMap();
         ensureRestored(ctx);
         synchronized (BACKUP_LOCK) {
             if (cachedMappings != null) return cachedMappings;
@@ -179,7 +190,7 @@ public final class ButtonMapper {
     }
 
     private static void ensureRestored(Context ctx) {
-        if (ctx == null || restoredChecked) return;
+        if (ctx == null || restoredChecked || storageLocked(ctx)) return;
         synchronized (BACKUP_LOCK) {
             if (restoredChecked) return;
             SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -313,7 +324,7 @@ public final class ButtonMapper {
     /** Intercepts a mapped key event and executes its configured target once per release across services. */
     public static boolean handleKeyEvent(Context ctx, KeyEvent event) {
         int keyCode = event.getKeyCode();
-        if (isProtectedKey(keyCode)) return false;
+        if (capturingKey || isProtectedKey(keyCode)) return false;
         String target = getMapping(ctx, keyCode);
         if (target == null) return false;
 
@@ -358,9 +369,12 @@ public final class ButtonMapper {
                     if (ctx instanceof MainActivity) {
                         ((MainActivity) ctx).toggleReorder();
                     } else {
-                        ctx.startActivity(new Intent(ctx, MainActivity.class)
-                                .setAction(MainActivity.ACTION_REORDER)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                        try {
+                            ctx.startActivity(new Intent(ctx, MainActivity.class)
+                                    .setAction(MainActivity.ACTION_REORDER)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                        } catch (ActivityNotFoundException | SecurityException ignored) {
+                        }
                     }
                     break;
                 case ACTION_SCREENSAVER:
@@ -370,9 +384,12 @@ public final class ButtonMapper {
                     if (ctx instanceof MainActivity) {
                         ((MainActivity) ctx).onLibraryRequested();
                     } else {
-                        ctx.startActivity(new Intent(ctx, MainActivity.class)
-                                .setAction(MainActivity.ACTION_APP_LIBRARY)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                        try {
+                            ctx.startActivity(new Intent(ctx, MainActivity.class)
+                                    .setAction(MainActivity.ACTION_APP_LIBRARY)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                        } catch (ActivityNotFoundException | SecurityException ignored) {
+                        }
                     }
                     break;
                 case ACTION_TV_SETTINGS:
@@ -515,12 +532,20 @@ public final class ButtonMapper {
     /** Captures any non-protected remote button press and opens its action picker. */
     public static void showDetectButtonDialog(Activity activity, Runnable onUpdated) {
         Config cfg = Config.load(activity);
-        AppleTvUi.showKeyCaptureDialog(activity,
+        capturingKey = true;
+        android.app.Dialog dialog = AppleTvUi.showKeyCaptureDialog(activity,
                 activity.getString(R.string.button_mapper_learn),
                 activity.getString(R.string.button_mapper_learn_prompt),
                 cfg.reduceTransparency, cfg.animations && !cfg.reducedMotion, cfg.reducedMotion,
                 (d, keyCode, event) -> {
                     if (keyCode == KeyEvent.KEYCODE_BACK) return false;
+                    // Navigation and OK keys stay with the focused Cancel button.
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                            || keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                            || keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+                            || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                        return false;
+                    }
                     if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
                         if (isProtectedKey(keyCode)) {
                             Toast.makeText(activity, R.string.button_mapper_key_cannot_remap, Toast.LENGTH_SHORT).show();
@@ -532,6 +557,11 @@ public final class ButtonMapper {
                     }
                     return true;
                 });
+        if (dialog == null) {
+            capturingKey = false;
+        } else {
+            dialog.setOnDismissListener(d -> capturingKey = false);
+        }
     }
 
     /** Displays available launcher actions or app selection for a specific remote key code. */

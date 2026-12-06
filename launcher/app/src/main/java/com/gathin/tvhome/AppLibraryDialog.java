@@ -69,6 +69,8 @@ final class AppLibraryDialog {
     /** Icons loaded for this opening, dropped with it. */
     private final Map<String, Drawable> icons = new HashMap<>();
     private final Set<String> iconsLoading = new HashSet<>();
+    private final Map<String, ImageView> pendingIconTargets = new HashMap<>();
+    private final Set<String> fallbackIcons = new HashSet<>();
     private final Runnable dismissed;
     private boolean closed;
     /** Only the latest load fills the catalogue, and it shows the popup if an opening is waiting. */
@@ -181,21 +183,25 @@ final class AppLibraryDialog {
         palette = TvOsTheme.resolve(activity, Config.load(activity));
         density = activity.getResources().getDisplayMetrics().density;
         scrim = new FrameLayout(activity);
+        scrim.setFocusable(false);
         scrim.setClipChildren(false);
         scrim.setOnClickListener(v -> close());
         scrimBackdrop = new View(activity);
+        scrimBackdrop.setFocusable(false);
         scrimBackdrop.setBackgroundColor(palette.scrimColor);
         scrimBackdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         scrim.addView(scrimBackdrop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         panel = new LinearLayout(activity);
+        panel.setFocusable(false);
         panel.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(12), dp(8), dp(12), dp(12));
         panel.setBackground(AppleTvUi.dialogDrawable(activity, palette));
         panel.setClickable(true);
         View decor = activity.getWindow().getDecorView();
-        catalogWidth = Math.min(dp(800), Math.max(dp(200), decor.getWidth() - dp(64)));
+        int availW = decor.getWidth() > 0 ? decor.getWidth() : activity.getResources().getDisplayMetrics().widthPixels;
+        catalogWidth = Math.min(dp(800), Math.max(dp(200), availW - dp(64)));
         int width = catalogWidth;
         int height = dp(280);
         scrim.addView(panel, new FrameLayout.LayoutParams(width, height, Gravity.CENTER));
@@ -217,6 +223,8 @@ final class AppLibraryDialog {
             dismissActions();
             stopHighlight();
             icons.clear();
+            pendingIconTargets.clear();
+            fallbackIcons.clear();
             dismissed.run();
         });
     }
@@ -251,6 +259,7 @@ final class AppLibraryDialog {
         animToken[0]++;
         scrimBackdrop.animate().cancel();
         panel.animate().cancel();
+        pendingIconTargets.clear();
         dismissActions();
         if (popup.isShowing()) {
             dismissNow();
@@ -274,7 +283,15 @@ final class AppLibraryDialog {
     }
 
     private void reveal() {
-        popup.showAtLocation(activity.getWindow().getDecorView(), Gravity.CENTER, 0, 0);
+        View decor = activity.getWindow().getDecorView();
+        if (closed || activity.isFinishing() || activity.isDestroyed() || !decor.isAttachedToWindow()) {
+            if (!closed) {
+                closed = true;
+                dismissed.run();
+            }
+            return;
+        }
+        popup.showAtLocation(decor, Gravity.CENTER, 0, 0);
         Motion.animateModalOpen(scrimBackdrop, panel, animations, reducedMotion, animToken);
     }
 
@@ -384,8 +401,16 @@ final class AppLibraryDialog {
         String pkg = app.activityInfo.packageName;
         icon.setTag(pkg);
         Drawable cached = icons.get(pkg);
-        icon.setImageDrawable(cached);
-        if (cached != null || !iconsLoading.add(pkg)) return;
+        if (cached != null) {
+            pendingIconTargets.remove(pkg);
+            icon.setImageTintList(fallbackIcons.contains(pkg) ? AppleTvUi.tileIconColors(palette) : null);
+            icon.setImageDrawable(cached);
+            return;
+        }
+        pendingIconTargets.put(pkg, icon);
+        icon.setImageTintList(null);
+        icon.setImageDrawable(null);
+        if (!iconsLoading.add(pkg)) return;
         PackageManager pm = activity.getPackageManager();
         LOADER.execute(() -> {
             Drawable loaded;
@@ -395,10 +420,15 @@ final class AppLibraryDialog {
             main.post(() -> {
                 iconsLoading.remove(pkg);
                 if (closed) return;
-                Drawable shown = result != null ? result : activity.getDrawable(R.drawable.ic_apps);
-                icons.put(pkg, shown);
-                // The view may show another app by now; a view bound to it later takes it from the cache.
-                if (pkg.equals(icon.getTag())) icon.setImageDrawable(shown);
+                boolean isFallback = result == null;
+                Drawable shown = isFallback ? activity.getDrawable(R.drawable.ic_apps) : result;
+                if (shown != null) icons.put(pkg, shown);
+                if (isFallback) fallbackIcons.add(pkg); else fallbackIcons.remove(pkg);
+                ImageView target = pendingIconTargets.remove(pkg);
+                if (target != null && pkg.equals(target.getTag())) {
+                    target.setImageTintList(isFallback ? AppleTvUi.tileIconColors(palette) : null);
+                    target.setImageDrawable(shown);
+                }
             });
         });
     }
@@ -447,10 +477,12 @@ final class AppLibraryDialog {
         instructions.setEllipsize(TextUtils.TruncateAt.END);
         instructions.setPadding(dp(12), 0, dp(12), dp(6));
         panel.addView(instructions, new LinearLayout.LayoutParams(-1, dp(26)));
-        panel.setFocusableInTouchMode(apps.isEmpty());
+        panel.setFocusable(false);
+        panel.setFocusableInTouchMode(false);
         if (apps.isEmpty()) {
             instructions.setVisibility(View.GONE);
             heading(activity.getString(R.string.library_empty));
+            panel.setFocusable(true);
             panel.setFocusableInTouchMode(true);
             panel.requestFocus();
             return;
@@ -651,7 +683,12 @@ final class AppLibraryDialog {
                 panelLocation[0] + panel.getWidth(), panelLocation[1] + panel.getHeight());
         int x = Math.max(screen.left + dp(12), Math.min(location[0] + anchor.getWidth() - dp(12), screen.right - menuWidth - dp(12)));
         int y = Math.max(screen.top + dp(12), Math.min(location[1] + dp(8), screen.bottom - menuPanel.getMeasuredHeight() - dp(12)));
-        menu.showAtLocation(activity.getWindow().getDecorView(), Gravity.TOP | Gravity.START, x, y);
+        View decor = activity.getWindow().getDecorView();
+        if (closed || activity.isFinishing() || activity.isDestroyed() || !decor.isAttachedToWindow()) {
+            actionPopup = null;
+            return;
+        }
+        menu.showAtLocation(decor, Gravity.TOP | Gravity.START, x, y);
         Motion.animatePopupOpen(menuPanel, animations, reducedMotion);
         rows.getChildAt(0).requestFocus();
     }

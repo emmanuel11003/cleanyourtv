@@ -115,6 +115,11 @@ public class LiveClockView extends TextView {
         @Override
         public void onReceive(Context context, Intent intent) {
             cachedIs24 = null;
+            if (intent != null && (Intent.ACTION_TIMEZONE_CHANGED.equals(intent.getAction())
+                    || Intent.ACTION_TIME_CHANGED.equals(intent.getAction()))) {
+                calendar.setTimeZone(java.util.TimeZone.getDefault());
+                lastHour = -1;
+            }
             if (attached) {
                 resumeTickingIfEnabled();
             } else {
@@ -286,6 +291,11 @@ public class LiveClockView extends TextView {
     }
 
     public void updateTime() {
+        java.util.TimeZone tz = java.util.TimeZone.getDefault();
+        if (!tz.equals(calendar.getTimeZone())) {
+            calendar.setTimeZone(tz);
+            lastHour = -1;
+        }
         calendar.setTimeInMillis(System.currentTimeMillis());
         if (cachedIs24 == null) {
             if (cachedClockFormat != null) {

@@ -297,7 +297,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private int vpnPillState = VpnBadge.PILL_HIDDEN;
     /** icon_only_vpn: the VPN pill is a round lock button; off, it keeps the plain glass look saved here. */
     private boolean iconOnlyVpn;
-    private Drawable.ConstantState vpnPlainBackground;
+    private Drawable vpnPlainBackground;
     private ColorStateList vpnPlainInk;
     private SpringAnimation springX, springY;
     private float glassTargetX, glassTargetY;
@@ -1101,7 +1101,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (cfg.iconOnlyInputs) makeIconOnly((TextView) btnInputs);
         iconOnlyVpn = vpnPill && cfg.iconOnlyVpn;
         if (iconOnlyVpn) {
-            vpnPlainBackground = btnVpn.getBackground().getConstantState();
+            vpnPlainBackground = btnVpn.getBackground();
             vpnPlainInk = btnVpn.getCompoundDrawableTintList();
             makeIconOnly(btnVpn);
         }
@@ -1807,7 +1807,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // Nothing of ours stays on screen over another app; an undecided prompt simply returns next time.
         moduleCardController.dismissPrompt();
         if (appLibrary != null) appLibrary.closeImmediate();
-        if (openPopup != null) openPopup.dismiss();
+        if (openPopup != null) HomeMenus.dismissImmediate(openPopup);
         if (adapter != null) {
             adapter.launchController.onActivityPaused();
         }
@@ -1920,10 +1920,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         public void trimForBoost() {
             if (isDestroyed()) return;
             String keepKey = heroArtKey;
-            Bitmap keepBmp = keepKey != null ? heroArtCache.get(keepKey) : null;
-            heroArtCache.evictAll();
-            if (keepKey != null && keepBmp != null && !keepBmp.isRecycled()) {
-                heroArtCache.put(keepKey, keepBmp);
+            for (String k : new java.util.ArrayList<>(heroArtCache.snapshot().keySet())) {
+                if (!k.equals(keepKey)) heroArtCache.remove(k);
             }
             if (grid != null) {
                 grid.getRecycledViewPool().clear();
@@ -1949,8 +1947,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        try {
+            ViewTreeObserver vto = getWindow().getDecorView().getViewTreeObserver();
+            if (vto.isAlive()) vto.removeOnGlobalFocusChangeListener(glassFocusListener);
+        } catch (RuntimeException ignored) {
+        }
         MemoryBooster.unregisterTrimHook(ramBoostHook);
         cancelHeroArtPending();
+        if (heroArt != null) heroArt.setImageDrawable(null);
+        heroArtCache.evictAll();
         if (springX != null) springX.cancel();
         if (springY != null) springY.cancel();
         stopAmbientAnimation();
@@ -2448,7 +2453,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     public void onLibraryRequested() {
         if (appLibrary != null) appLibrary.closeImmediate();
-        if (openPopup != null) openPopup.dismiss();
+        if (openPopup != null) HomeMenus.dismissImmediate(openPopup);
         View libraryAnchor = getCurrentFocus();
         if (libraryAnchor == null || libraryAnchor == grid || !libraryAnchor.isAttachedToWindow()) {
             libraryAnchor = btnLibraryTop;
@@ -4343,7 +4348,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      */
     void openNetworkPill() {
         Intent i = vpnPill ? null : vpnAppIntent();
-        open(i != null ? i : systemIntent(Settings.ACTION_WIFI_SETTINGS));
+        open(i != null ? i : SystemSettings.wifiIntent(this));
     }
 
     /** vpn_app's launch intent, or null when none is set or it is not installed. */
@@ -4360,7 +4365,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void openVpnPill() {
         Intent i = vpnAppIntent();
         if (i != null || !appLibraryEnabled) {
-            open(i != null ? i : systemIntent(Settings.ACTION_VPN_SETTINGS));
+            open(i != null ? i : SystemSettings.vpnIntent(this));
             return;
         }
         onLibraryRequested();
@@ -4389,7 +4394,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 // An open lock on the plain glass button, or the closed lock outlined in green like the pill (solid
                 // while focused); the words go to talkback.
                 btnVpn.setContentDescription(getString(up ? R.string.vpn : R.string.vpn_off));
-                btnVpn.setBackground(up ? VpnBadge.pillBackground(true, density) : vpnPlainBackground.newDrawable());
+                btnVpn.setBackground(up ? VpnBadge.pillBackground(true, density) : vpnPlainBackground);
                 btnVpn.setCompoundDrawablesRelativeWithIntrinsicBounds(VpnBadge.iconOnlyLock(up), 0, 0, 0);
                 btnVpn.setCompoundDrawableTintList(up ? ink : vpnPlainInk);
                 btnVpn.setVisibility(View.VISIBLE);
@@ -4410,7 +4415,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         return SystemSettings.intent(this, standardAction);
     }
 
-    void open(Intent i) {
+    boolean open(Intent i) {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             boolean sysAnim = Motion.animatorsEnabled();
@@ -4420,8 +4425,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     ? ActivityOptions.makeCustomAnimation(this, R.anim.screen_fade_in, R.anim.screen_fade_out)
                     : ActivityOptions.makeCustomAnimation(this, 0, 0);
             startActivity(i, opts.toBundle());
+            return true;
         } catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
+            return false;
         }
     }
 
@@ -4690,7 +4697,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void showRenameAppDialog(String pkg, String currentLabel) {
-        AppleTvUi.showInputDialog(this,
+        final android.app.Dialog[] renameDialog = {null};
+        renameDialog[0] = AppleTvUi.showInputDialog(this,
                 getString(R.string.tile_rename),
                 getString(R.string.tile_rename_hint),
                 currentLabel,
@@ -4702,12 +4710,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 next -> {
                     if (AppCustomizations.setCustomLabel(this, pkg, next)) {
                         settingsRevision = settingsRevision();
+                        AppleTvUi.dismissDialogImmediate(renameDialog[0]);
                         recreate();
                     }
                 },
                 () -> {
                     if (AppCustomizations.setCustomLabel(this, pkg, "")) {
                         settingsRevision = settingsRevision();
+                        AppleTvUi.dismissDialogImmediate(renameDialog[0]);
                         recreate();
                     }
                 });

@@ -47,21 +47,27 @@ final class MediaNowPlaying {
     private boolean started;
 
     private final MediaSessionManager.OnActiveSessionsChangedListener sessionsListener =
-            controllers -> LauncherExecutors.main().post(() -> attachBest(controllers));
+            controllers -> LauncherExecutors.main().post(() -> {
+                if (!started) return;
+                attachBest(controllers);
+            });
 
     private final MediaController.Callback controllerCallback = new MediaController.Callback() {
         @Override
         public void onPlaybackStateChanged(PlaybackState state) {
+            if (!started) return;
             notifyListener();
         }
 
         @Override
         public void onMetadataChanged(MediaMetadata metadata) {
+            if (!started) return;
             notifyListener();
         }
 
         @Override
         public void onSessionDestroyed() {
+            if (!started) return;
             detachController();
             refresh();
         }
@@ -81,6 +87,8 @@ final class MediaNowPlaying {
             manager.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent);
             attachBest(manager.getActiveSessions(listenerComponent));
         } catch (RuntimeException ignored) {
+            started = false;
+            detachController();
             notifyListener();
         }
     }
@@ -98,7 +106,7 @@ final class MediaNowPlaying {
     }
 
     void refresh() {
-        if (manager == null) return;
+        if (!started || manager == null) return;
         try {
             attachBest(manager.getActiveSessions(listenerComponent));
         } catch (RuntimeException ignored) {
@@ -175,6 +183,7 @@ final class MediaNowPlaying {
     }
 
     private void attachBest(List<MediaController> controllers) {
+        if (!started) return;
         MediaController best = pickBest(controllers);
         if (best == activeController) {
             notifyListener();

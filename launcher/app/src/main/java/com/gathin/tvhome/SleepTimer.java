@@ -19,7 +19,7 @@ import android.provider.Settings;
  * below Android 9, the screensaver starts instead, so the TV's own sleep setting can take it from there.
  * A reboot clears the alarm, and the boot count stored with it makes the tile read Off again.
  */
-final class SleepTimer extends BroadcastReceiver {
+public final class SleepTimer extends BroadcastReceiver {
 
     /** The tile's steps, in minutes; 0 is Off. */
     static final int[] STEPS = {0, 15, 30, 45, 60, 90, 120};

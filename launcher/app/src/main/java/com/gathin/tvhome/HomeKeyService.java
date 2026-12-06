@@ -189,6 +189,7 @@ public class HomeKeyService extends AccessibilityService {
     }
 
     private void loadConfig() {
+        if (running != this) return;
         // Keycodes and the panel choice can also come from a theme; theme.sh restarts this service.
         Config config = Config.load(this);
         // restore_key_services: note that this helper runs, so Home can put it back after a force stop. Here, not
@@ -199,6 +200,7 @@ public class HomeKeyService extends AccessibilityService {
         settingsPanel = config.settingsKeyPanel;
         settingsClearTask = config.settingsKeyClearTask;
         consumeVolumeKeys = config.consumeVolumeKeys;
+        if (!consumeVolumeKeys) VolumeKeys.stop();
         appKeys = RemoteKeys.parseAppKeys(config.appKeys);
         appScancodes = RemoteKeys.parseAppScancodes(config.appKeys);
         RemoteKeys.applyKeyFilter(this, config.keyFilter);
@@ -224,8 +226,12 @@ public class HomeKeyService extends AccessibilityService {
         if (!powerOnLiveTv.isEmpty() || powerOnAlways) {
             armPowerOnHome();
         } else if (screenOnReceiver != null) {
-            unregisterReceiver(screenOnReceiver);
+            try {
+                unregisterReceiver(screenOnReceiver);
+            } catch (RuntimeException ignored) {
+            }
             screenOnReceiver = null;
+            handler.removeCallbacks(this::homeAtPowerOn);
             powerOnUntil = 0;
         }
         // home_key_service.xml subscribes to no events, so the redirects ask for window changes only when one is on.
@@ -243,7 +249,11 @@ public class HomeKeyService extends AccessibilityService {
         holdAppKeys = RemoteKeys.parseHoldAppKeys(config.appKeys);
         holdAppScancodes = RemoteKeys.parseHoldAppScancodes(config.appKeys);
         // gamepad_passthrough and volume_pauses_filter, off by default.
-        if (gamepads == null) gamepads = GamepadPassthrough.start(this, config);
+        if (gamepads != null) {
+            gamepads.stop();
+            gamepads = null;
+        }
+        gamepads = GamepadPassthrough.start(this, config);
     }
 
     /** A tap's target: the "front:" entry while the button's own app is already in front, else the usual one. */
@@ -356,11 +366,11 @@ public class HomeKeyService extends AccessibilityService {
 
     /** power_on_home: armed for the boot window (if this bind is part of the boot) and after every screen-on. */
     private void armPowerOnHome() {
+        if (screenOnReceiver != null) return;
         if (SystemClock.elapsedRealtime() < BOOT_WINDOW_MS) {
             powerOnUntil = BOOT_WINDOW_MS;
             if (powerOnAlways) handler.postDelayed(this::homeAtPowerOn, POWER_ON_ALWAYS_DELAY_MS);
         }
-        if (screenOnReceiver != null) return;
         screenOnReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
@@ -462,7 +472,10 @@ public class HomeKeyService extends AccessibilityService {
             return;
         } catch (Throwable ignored) {
         }
-        startActivity(open);
+        try {
+            startActivity(open);
+        } catch (RuntimeException ignored) {
+        }
     }
 
     /** stock_home_redirect while Android's Home is still the stock launcher (launcherx on Google TV outranks this

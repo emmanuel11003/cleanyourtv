@@ -36,10 +36,12 @@ public final class WallpaperSyncActivity extends Activity {
 
     private WallpaperSyncService service;
     private boolean bound;
+    private boolean bindRequested;
 
     private final ServiceConnection conn = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (!bindRequested || isFinishing() || isDestroyed()) return;
             service = ((WallpaperSyncService.LocalBinder) binder).service();
             bound = true;
             refreshUi();
@@ -104,7 +106,7 @@ public final class WallpaperSyncActivity extends Activity {
         } else {
             registerReceiver(stateReceiver, filter);
         }
-        bindService(new Intent(this, WallpaperSyncService.class), conn, Context.BIND_AUTO_CREATE);
+        bindRequested = bindService(new Intent(this, WallpaperSyncService.class), conn, Context.BIND_AUTO_CREATE);
         refreshUi();
     }
 
@@ -120,10 +122,15 @@ public final class WallpaperSyncActivity extends Activity {
             unregisterReceiver(stateReceiver);
         } catch (IllegalArgumentException ignored) {
         }
-        if (bound) {
-            unbindService(conn);
-            bound = false;
+        if (bindRequested) {
+            try {
+                unbindService(conn);
+            } catch (IllegalArgumentException ignored) {
+            }
+            bindRequested = false;
         }
+        bound = false;
+        service = null;
     }
 
     private View buildLayout(Config cfg) {
@@ -209,7 +216,6 @@ public final class WallpaperSyncActivity extends Activity {
                     startForegroundService(new Intent(this, WallpaperSyncService.class));
                 } catch (Throwable ignored) {
                 }
-                service.startServer();
             }
             refreshUi();
         });

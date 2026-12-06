@@ -55,8 +55,16 @@ final class GamepadPassthrough extends BroadcastReceiver implements InputManager
     }
 
     void stop() {
-        input.unregisterInputDeviceListener(this);
-        if (config.volumePausesFilter) service.unregisterReceiver(this);
+        try {
+            input.unregisterInputDeviceListener(this);
+        } catch (RuntimeException ignored) {
+        }
+        if (config.volumePausesFilter) {
+            try {
+                service.unregisterReceiver(this);
+            } catch (RuntimeException ignored) {
+            }
+        }
         handler.removeCallbacks(this);
     }
 

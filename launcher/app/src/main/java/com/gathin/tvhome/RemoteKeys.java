@@ -120,10 +120,17 @@ final class RemoteKeys {
      * runs, since the flag is also declared in the manifest metadata.
      */
     static void applyKeyFilter(AccessibilityService service, boolean keyFilter) {
-        if (keyFilter) return;
         AccessibilityServiceInfo info = service.getServiceInfo();
         if (info == null) return;
-        info.flags &= ~AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+        boolean filtering = (info.flags & AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS) != 0;
+        if (keyFilter == filtering) return;
+        if (keyFilter) {
+            info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+        } else {
+            release(service);
+            VolumeKeys.stop();
+            info.flags &= ~AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+        }
         service.setServiceInfo(info);
     }
 
@@ -389,14 +396,16 @@ final class RemoteKeys {
                 // launcher's own clock where the firmware has no such shortcut.
                 Intent dream = new Intent(Intent.ACTION_MAIN)
                         .setClassName("com.android.systemui", "com.android.systemui.Somnambulator");
-                if (ctx.getPackageManager().resolveActivity(dream, 0) == null) dream = new Intent(ctx, ClockActivity.class);
+                if (SystemSettings.isStub(ctx.getPackageManager().resolveActivity(dream, 0))) {
+                    dream = new Intent(ctx, ClockActivity.class);
+                }
                 start(ctx, dream);
                 break;
             case "settings":
                 start(ctx, SystemSettings.intent(ctx, Settings.ACTION_SETTINGS));
                 break;
             case "wifi":
-                start(ctx, SystemSettings.intent(ctx, Settings.ACTION_WIFI_SETTINGS));
+                start(ctx, SystemSettings.wifiIntent(ctx));
                 break;
             case "library":
                 // Home with the App library open on top; Home does nothing when app_library is off.

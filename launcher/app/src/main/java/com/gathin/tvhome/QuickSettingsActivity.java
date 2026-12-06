@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.PorterDuff;
+import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -21,9 +22,11 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Space;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -31,15 +34,16 @@ import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * Native Blue floating right-side Quick Settings panel matching the Haier Native Blue mockup.
- * Renders a single-column list of slate-blue rectangular rows with outline icons, real-time
- * connectivity / memory / notification states, paired-arrow Sleep Timer selector, and a clearly
- * separated Edit Controls | All settings footer.
+ * Native Blue floating right-side Quick Settings overlay using a compact two-column Google TV tile
+ * grid, single-column Edit Controls checklist, optional Now Playing card, and compact Sleep Timer
+ * modal stepper.
  */
 public final class QuickSettingsActivity extends Activity {
 
@@ -54,6 +58,37 @@ public final class QuickSettingsActivity extends Activity {
 
     static void setLastAmbientColor(int color) {
         lastAmbientColor = color;
+    }
+
+    private static final class TileViewHolder {
+        final String tileId;
+        final View root;
+        final ImageView icon;
+        final TextView title;
+        final TextView sub;
+        final ImageView chevron;
+        int visualState;
+
+        TileViewHolder(String tileId, View root, ImageView icon, TextView title,
+                       TextView sub, ImageView chevron, int visualState) {
+            this.tileId = tileId;
+            this.root = root;
+            this.icon = icon;
+            this.title = title;
+            this.sub = sub;
+            this.chevron = chevron;
+            this.visualState = visualState;
+        }
+    }
+
+    private static final class LiveStatus {
+        final String label;
+        final int visualState;
+
+        LiveStatus(String label, int visualState) {
+            this.label = label;
+            this.visualState = visualState;
+        }
     }
 
     private Config cfg;
@@ -76,6 +111,8 @@ public final class QuickSettingsActivity extends Activity {
     private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
     private int[] settingsKeycodes = new int[0];
     private boolean launchingChild;
+    private boolean awaitingSettingsReturn;
+    private String pendingReturnTileId;
     private boolean editMode;
     private boolean closing;
     private boolean reopenedInFlight;
@@ -83,13 +120,38 @@ public final class QuickSettingsActivity extends Activity {
     private boolean firstResume = true;
 
     private MediaNowPlaying mediaNowPlaying;
+    private MediaNowPlaying.State lastMediaState;
     private View quickMediaCard;
     private View quickMediaOpen;
     private TextView quickMediaTitle, quickMediaArtist, quickMediaPlayPause, quickMediaNext;
-    private TextView wifiValueView, bluetoothValueView, sleepTimerValueView, notificationsValueView, boostRamValueView;
-    private final List<View> renderedRows = new ArrayList<>();
+
+    private final Map<String, TileViewHolder> tileHolders = new HashMap<>();
+    private final List<String> renderedGridTileIds = new ArrayList<>();
+    private boolean renderedNotificationsBar;
+    private final List<View> renderedEditRows = new ArrayList<>();
+    private String lastFocusedTileId;
+    private String editOriginTileId;
+
+    private FrameLayout sleepTimerOverlay;
+    private View sleepOverlayScrim;
+    private LinearLayout sleepOverlayCard;
+    private ImageView sleepOverlayHeaderIcon;
+    private TextView sleepOverlayTitle;
+    private TextView sleepOverlayStatus;
+    private LinearLayout sleepOverlayStepper;
+    private ImageView sleepOverlayLeftArr;
+    private TextView sleepOverlayValue;
+    private ImageView sleepOverlayRightArr;
+    private View[] sleepOverlayDots;
+    private TextView sleepOverlayHint;
+    private boolean sleepOverlayOpen;
+    private int sleepInitialMinutes;
+    private final int[] sleepOverlayAnimToken = {0};
+
     private volatile boolean boostingRam;
     private Toast sleepToast;
+    private final GuardRevival.Callback notifCallback =
+            () -> LauncherExecutors.main().post(this::refreshNotificationsBadge);
 
     @Override
     protected void onCreate(Bundle state) {
@@ -110,26 +172,8 @@ public final class QuickSettingsActivity extends Activity {
         scrimBackdrop = findViewById(R.id.scrimBackdrop);
         quickScroll = findViewById(R.id.quickScroll);
         quickTilesContainer = findViewById(R.id.quickTilesContainer);
+        sleepTimerOverlay = findViewById(R.id.sleepTimerOverlay);
         if (quickTilesContainer != null) quickTilesContainer.forceHasOverlappingRendering(false);
-        if (quickScroll != null && quickTilesContainer != null) {
-            int maxScrollH = Math.max(dp(180), getResources().getDisplayMetrics().heightPixels - dp(156));
-            ViewGroup scrollParent = (ViewGroup) quickScroll.getParent();
-            int idx = scrollParent.indexOfChild(quickScroll);
-            ViewGroup.LayoutParams sLp = quickScroll.getLayoutParams();
-            quickScroll.removeView(quickTilesContainer);
-            scrollParent.removeViewAt(idx);
-            AppleTvUi.MaxHeightScrollView bounded = new AppleTvUi.MaxHeightScrollView(this, maxScrollH);
-            bounded.setId(R.id.quickScroll);
-            bounded.setVerticalScrollBarEnabled(false);
-            bounded.setVerticalFadingEdgeEnabled(true);
-            bounded.setFadingEdgeLength(dp(16));
-            bounded.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            bounded.setClipChildren(true);
-            bounded.setClipToPadding(true);
-            bounded.addView(quickTilesContainer);
-            scrollParent.addView(bounded, idx, sLp);
-            quickScroll = bounded;
-        }
         btnAllSettings = findViewById(R.id.btnAllSettings);
         btnAllSettingsIcon = findViewById(R.id.btnAllSettingsIcon);
         btnAllSettingsLabel = findViewById(R.id.btnAllSettingsLabel);
@@ -138,7 +182,9 @@ public final class QuickSettingsActivity extends Activity {
         btnEditControlsLabel = findViewById(R.id.btnEditControlsLabel);
 
         View scrim = findViewById(R.id.scrim);
-        scrim.setOnClickListener(v -> closeWithMorph());
+        scrim.setOnClickListener(v -> {
+            if (!sleepOverlayOpen) closeWithMorph();
+        });
 
         applyThemeSurface();
         updateHeaderClock();
@@ -146,7 +192,7 @@ public final class QuickSettingsActivity extends Activity {
         // Always reachable All Settings: opens Android TV System Settings (long-press for Launcher Settings)
         btnAllSettings.setOnClickListener(v -> {
             UiFeedback.playClick(v);
-            safeStart(SystemSettings.intent(this, Settings.ACTION_SETTINGS));
+            launchSystemSettings(SystemSettings.intent(this, Settings.ACTION_SETTINGS), null);
         });
         btnAllSettings.setOnLongClickListener(v -> {
             UiFeedback.playClick(v);
@@ -158,10 +204,7 @@ public final class QuickSettingsActivity extends Activity {
 
         btnEditControls.setOnClickListener(v -> {
             UiFeedback.playClick(v);
-            editMode = !editMode;
-            renderTileArea(null);
-            animateTileAreaSwap();
-            if (!editMode) quickTilesContainer.post(this::focusFirstControl);
+            toggleEditMode();
         });
         AppleTvUi.attachRowFocus(btnEditControls, animateTransitions, reducedMotion,
                 Motion.ROW_FOCUS_SCALE, Motion.ROW_FOCUS_MS, null);
@@ -173,6 +216,30 @@ public final class QuickSettingsActivity extends Activity {
         quickTilesContainer.post(this::focusFirstControl);
     }
 
+    private void toggleEditMode() {
+        if (!editMode) {
+            editOriginTileId = lastFocusedTileId;
+            editMode = true;
+            renderMediaState(lastMediaState);
+            renderTileArea(editOriginTileId);
+            animateTileAreaSwap();
+        } else {
+            exitEditMode();
+        }
+    }
+
+    private void exitEditMode() {
+        editMode = false;
+        renderMediaState(lastMediaState);
+        renderTileArea(null);
+        animateTileAreaSwap();
+        List<String> visibleOrder = QuickSettingsGrid.visibleTilesInDisplayOrder(
+                QuickSettingsPrefs.loadHiddenTiles(this));
+        String restoreTarget = QuickSettingsGrid.resolveRestoreTileId(
+                editOriginTileId, visibleOrder, QuickSettingsPrefs.ALL_TILES);
+        quickTilesContainer.post(() -> restoreFocusByTileId(restoreTarget));
+    }
+
     private void applyThemeSurface() {
         palette = TvOsTheme.resolve(this, cfg);
         AppleTvUi.invalidatePaletteCaches();
@@ -182,25 +249,15 @@ public final class QuickSettingsActivity extends Activity {
         if (panel != null) {
             panel.setBackground(AppleTvUi.panelDrawable(this, palette));
         }
-        TextView quickTitle = findViewById(R.id.quickTitle);
-        if (quickTitle != null) quickTitle.setTextColor(palette.textPrimary);
-        TextView quickContext = findViewById(R.id.quickContext);
-        if (quickContext != null) quickContext.setTextColor(palette.textSecondary);
-        TextView sep1 = findViewById(R.id.quickSubSep1);
-        if (sep1 != null) sep1.setTextColor(palette.textMuted);
-        TextView sep2 = findViewById(R.id.quickSubSep2);
-        if (sep2 != null) sep2.setTextColor(palette.textMuted);
         TextView quickDate = findViewById(R.id.quickDate);
         if (quickDate != null) quickDate.setTextColor(palette.textSecondary);
         TextView quickClock = findViewById(R.id.quickClock);
-        if (quickClock != null) quickClock.setTextColor(palette.textSecondary);
+        if (quickClock != null) quickClock.setTextColor(palette.textPrimary);
         TextView quickAmPm = findViewById(R.id.quickAmPm);
         if (quickAmPm != null) quickAmPm.setTextColor(palette.textSecondary);
 
         View footerDiv = findViewById(R.id.quickFooterDivider);
         if (footerDiv != null) footerDiv.setBackgroundColor(palette.dividerColor);
-        View footerVertDiv = findViewById(R.id.quickFooterVertDivider);
-        if (footerVertDiv != null) footerVertDiv.setBackgroundColor(palette.dividerColor);
 
         if (btnEditControls != null) {
             btnEditControls.setBackground(AppleTvUi.footerActionDrawable(this, palette));
@@ -214,7 +271,7 @@ public final class QuickSettingsActivity extends Activity {
         }
 
         if (btnAllSettings != null) {
-            btnAllSettings.setBackground(AppleTvUi.footerActionDrawable(this, palette));
+            btnAllSettings.setBackground(AppleTvUi.actionButtonDrawable(this, palette));
         }
         if (btnAllSettingsIcon != null) {
             btnAllSettingsIcon.setImageTintList(AppleTvUi.tileIconColors(palette));
@@ -245,6 +302,13 @@ public final class QuickSettingsActivity extends Activity {
         if (quickMediaNext != null) {
             quickMediaNext.setBackground(AppleTvUi.actionButtonDrawable(this, palette));
             quickMediaNext.setTextColor(AppleTvUi.tileTextColors(palette));
+        }
+
+        for (TileViewHolder h : tileHolders.values()) {
+            applyTileVisualColors(h, h.visualState);
+        }
+        if (sleepOverlayCard != null) {
+            themeSleepOverlay();
         }
     }
 
@@ -279,11 +343,12 @@ public final class QuickSettingsActivity extends Activity {
         }
 
         if (!cfg.showNowPlayingQuickSettings) {
-            if (quickMediaCard != null) quickMediaCard.setVisibility(View.GONE);
+            setMediaCardVisible(false);
             mediaNowPlaying = null;
             return;
         }
 
+        setMediaCardVisible(false);
         mediaNowPlaying = new MediaNowPlaying(this, this::renderMediaState);
         if (quickMediaOpen != null) {
             quickMediaOpen.setOnClickListener(v -> {
@@ -301,14 +366,21 @@ public final class QuickSettingsActivity extends Activity {
         }
     }
 
+    private void setMediaCardVisible(boolean visible) {
+        if (quickMediaCard != null) {
+            quickMediaCard.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+        if (quickMediaOpen != null) quickMediaOpen.setFocusable(visible);
+        if (quickMediaPlayPause != null) quickMediaPlayPause.setFocusable(visible);
+        if (quickMediaNext != null) quickMediaNext.setFocusable(visible);
+    }
+
     private void renderTileArea(String restoreKey) {
         quickTilesContainer.removeAllViews();
-        renderedRows.clear();
-        wifiValueView = null;
-        bluetoothValueView = null;
-        sleepTimerValueView = null;
-        notificationsValueView = null;
-        boostRamValueView = null;
+        tileHolders.clear();
+        renderedGridTileIds.clear();
+        renderedNotificationsBar = false;
+        renderedEditRows.clear();
 
         if (btnEditControlsLabel != null) {
             btnEditControlsLabel.setText(editMode ? R.string.qs_done : R.string.qs_edit_controls);
@@ -320,21 +392,17 @@ public final class QuickSettingsActivity extends Activity {
         if (editMode) {
             renderEditControlsList(restoreKey);
         } else {
-            renderQuickTilesList();
+            renderQuickTilesGrid();
         }
         wireFocusOrder();
     }
 
-    private void renderQuickTilesList() {
+    private void renderQuickTilesGrid() {
         Set<String> hidden = QuickSettingsPrefs.loadHiddenTiles(this);
-        List<String> visible = new ArrayList<>();
-        for (String id : QuickSettingsPrefs.ALL_TILES) {
-            if (QuickSettingsPrefs.isTileVisible(hidden, id)) {
-                visible.add(id);
-            }
-        }
+        List<String> primary = QuickSettingsGrid.primaryTiles(hidden);
+        boolean showNotifications = QuickSettingsGrid.isNotificationsVisible(hidden);
 
-        if (visible.isEmpty()) {
+        if (primary.isEmpty() && !showNotifications) {
             TextView empty = new TextView(this);
             empty.setText(R.string.qs_all_hidden_hint);
             empty.setTextColor(palette.textSecondary);
@@ -345,178 +413,288 @@ public final class QuickSettingsActivity extends Activity {
             return;
         }
 
-        for (int i = 0; i < visible.size(); i++) {
-            String tileId = visible.get(i);
-            View row = buildQuickRow(tileId, i == visible.size() - 1);
-            quickTilesContainer.addView(row);
-            renderedRows.add(row);
+        int totalRows = (primary.size() + QuickSettingsGrid.COLUMNS - 1) / QuickSettingsGrid.COLUMNS;
+        for (int r = 0; r < totalRows; r++) {
+            LinearLayout rowLayout = new LinearLayout(this);
+            rowLayout.setOrientation(LinearLayout.HORIZONTAL);
+            rowLayout.setClipChildren(false);
+            rowLayout.setClipToPadding(false);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = (r == totalRows - 1) ? 0 : dp(8);
+            rowLayout.setLayoutParams(rowLp);
+
+            int startIdx = r * QuickSettingsGrid.COLUMNS;
+            for (int c = 0; c < QuickSettingsGrid.COLUMNS; c++) {
+                int idx = startIdx + c;
+                if (idx < primary.size()) {
+                    String tileId = primary.get(idx);
+                    TileViewHolder holder = buildGridTile(tileId, c > 0);
+                    rowLayout.addView(holder.root);
+                    tileHolders.put(tileId, holder);
+                    renderedGridTileIds.add(tileId);
+                } else {
+                    Space spacer = new Space(this);
+                    LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, dp(56), 1f);
+                    sLp.setMarginStart(dp(6));
+                    spacer.setLayoutParams(sLp);
+                    rowLayout.addView(spacer);
+                }
+            }
+            quickTilesContainer.addView(rowLayout);
         }
+
+        if (showNotifications) {
+            TileViewHolder notifHolder = buildNotificationsStrip(!primary.isEmpty());
+            quickTilesContainer.addView(notifHolder.root);
+            tileHolders.put(QuickSettingsPrefs.TILE_NOTIFICATIONS, notifHolder);
+            renderedNotificationsBar = true;
+        }
+
         showSleepTimer();
         refreshTileBadges();
     }
 
-    private View buildQuickRow(String id, boolean isLast) {
-        LinearLayout row = new LinearLayout(this);
-        row.setId(viewIdForTile(id));
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(34));
-        row.setPaddingRelative(dp(14), dp(6), dp(14), dp(6));
-        row.setBackground(AppleTvUi.rowDrawable(this, palette));
-        row.setFocusable(true);
-        row.setClickable(true);
-        row.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = isLast ? 0 : dp(4);
-        row.setLayoutParams(lp);
+    private TileViewHolder buildGridTile(String id, boolean hasStartGap) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setId(viewIdForTile(id));
+        tile.setOrientation(LinearLayout.HORIZONTAL);
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setPaddingRelative(dp(9), dp(8), dp(7), dp(8));
+        tile.setFocusable(true);
+        tile.setClickable(true);
+        tile.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(56), 1f);
+        if (hasStartGap) lp.setMarginStart(dp(6));
+        tile.setLayoutParams(lp);
 
         ImageView icon = new ImageView(this);
         icon.setImageResource(tileIconRes(id));
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        icon.setImageTintList(AppleTvUi.tileIconColors(palette));
-        icon.setImageTintMode(PorterDuff.Mode.SRC_IN);
         icon.setDuplicateParentStateEnabled(true);
-        row.addView(icon, new LinearLayout.LayoutParams(dp(19), dp(19)));
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        iLp.setMarginEnd(dp(7));
+        tile.addView(icon, iLp);
 
-        TextView label = new TextView(this);
-        label.setText(tileLabelRes(id));
-        label.setTextColor(AppleTvUi.rowTitleColors(palette));
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        label.setTypeface(AppleTvUi.sansMedium());
-        label.setSingleLine(true);
-        label.setEllipsize(TextUtils.TruncateAt.END);
-        label.setDuplicateParentStateEnabled(true);
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        llp.setMarginStart(dp(12));
-        row.addView(label, llp);
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setGravity(Gravity.CENTER_VERTICAL);
+        textCol.setDuplicateParentStateEnabled(true);
+        tile.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        switch (id) {
+        TextView title = new TextView(this);
+        title.setText(tileLabelRes(id));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        title.setTypeface(AppleTvUi.sansMedium());
+        title.setIncludeFontPadding(false);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setDuplicateParentStateEnabled(true);
+        textCol.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView sub = new TextView(this);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        sub.setTypeface(AppleTvUi.sansRegular());
+        sub.setIncludeFontPadding(false);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        sub.setDuplicateParentStateEnabled(true);
+        sub.setVisibility(View.GONE);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = dp(2);
+        textCol.addView(sub, subLp);
+
+        TileViewHolder holder = new TileViewHolder(id, tile, icon, title, sub, null, AppleTvUi.QS_STATE_NORMAL);
+        applyTileVisualState(holder, "", AppleTvUi.QS_STATE_NORMAL);
+        bindTileActions(holder);
+
+        AppleTvUi.attachRowFocus(tile, animateTransitions, reducedMotion,
+                Motion.QS_ROW_FOCUS_SCALE, Motion.QS_ROW_FOCUS_MS,
+                (v, hasFocus) -> {
+                    if (hasFocus) lastFocusedTileId = id;
+                });
+        return holder;
+    }
+
+    private TileViewHolder buildNotificationsStrip(boolean addTopGap) {
+        LinearLayout strip = new LinearLayout(this);
+        strip.setId(R.id.tileNotifications);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+        strip.setPaddingRelative(dp(10), dp(8), dp(10), dp(8));
+        strip.setFocusable(true);
+        strip.setClickable(true);
+        strip.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        if (addTopGap) lp.topMargin = dp(10);
+        strip.setLayoutParams(lp);
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_notifications);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setDuplicateParentStateEnabled(true);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        iLp.setMarginEnd(dp(8));
+        strip.addView(icon, iLp);
+
+        TextView title = new TextView(this);
+        title.setText(R.string.tile_notifications);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        title.setTypeface(AppleTvUi.sansMedium());
+        title.setIncludeFontPadding(false);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setDuplicateParentStateEnabled(true);
+        strip.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView sub = new TextView(this);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        sub.setTypeface(AppleTvUi.sansMedium());
+        sub.setIncludeFontPadding(false);
+        sub.setSingleLine(true);
+        sub.setDuplicateParentStateEnabled(true);
+        sub.setVisibility(View.GONE);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.setMarginStart(dp(6));
+        strip.addView(sub, sLp);
+
+        ImageView chevron = new ImageView(this);
+        chevron.setImageResource(R.drawable.ic_chevron_right);
+        chevron.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        chevron.setDuplicateParentStateEnabled(true);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(dp(13), dp(13));
+        cLp.setMarginStart(dp(4));
+        strip.addView(chevron, cLp);
+
+        TileViewHolder holder = new TileViewHolder(
+                QuickSettingsPrefs.TILE_NOTIFICATIONS, strip, icon, title, sub, chevron, AppleTvUi.QS_STATE_NORMAL);
+        applyTileVisualState(holder, "", AppleTvUi.QS_STATE_NORMAL);
+        strip.setOnClickListener(v -> {
+            UiFeedback.playClick(v);
+            openNotifications();
+        });
+        AppleTvUi.attachRowFocus(strip, animateTransitions, reducedMotion,
+                Motion.QS_ROW_FOCUS_SCALE, Motion.QS_ROW_FOCUS_MS,
+                (v, hasFocus) -> {
+                    if (hasFocus) lastFocusedTileId = QuickSettingsPrefs.TILE_NOTIFICATIONS;
+                });
+        return holder;
+    }
+
+    private void bindTileActions(TileViewHolder holder) {
+        View v = holder.root;
+        switch (holder.tileId) {
             case QuickSettingsPrefs.TILE_SCREENSAVER:
-                addTrailingChevron(row);
-                row.setOnClickListener(v -> openScreensaver());
+                v.setOnClickListener(view -> {
+                    UiFeedback.playClick(view);
+                    openScreensaver();
+                });
                 break;
             case QuickSettingsPrefs.TILE_INPUTS:
-                addTrailingChevron(row);
-                row.setOnClickListener(v -> openInputs());
+                v.setOnClickListener(view -> {
+                    UiFeedback.playClick(view);
+                    openInputs();
+                });
                 break;
             case QuickSettingsPrefs.TILE_DISPLAY:
-                addTrailingChevron(row);
-                row.setOnClickListener(v -> openDisplay());
+                v.setOnClickListener(view -> {
+                    UiFeedback.playClick(view);
+                    openDisplay();
+                });
                 break;
             case QuickSettingsPrefs.TILE_SOUND:
-                addTrailingChevron(row);
-                row.setOnClickListener(v -> openSound());
+                v.setOnClickListener(view -> {
+                    UiFeedback.playClick(view);
+                    openSound();
+                });
                 break;
             case QuickSettingsPrefs.TILE_WIFI:
-                wifiValueView = addTrailingValue(row, "");
-                row.setOnClickListener(v -> openWifi());
+                v.setOnClickListener(view -> {
+                    UiFeedback.playClick(view);
+                    openWifi();
+                });
                 break;
             case QuickSettingsPrefs.TILE_BLUETOOTH:
-                bluetoothValueView = addTrailingValue(row, "");
-                row.setOnClickListener(v -> openBluetooth());
+                v.setOnClickListener(view -> {
+                    UiFeedback.playClick(view);
+                    openBluetooth();
+                });
                 break;
             case QuickSettingsPrefs.TILE_SLEEP_TIMER:
-                addSleepTimerTrailing(row);
-                row.setOnClickListener(v -> openSleepTimer(1));
-                row.setOnKeyListener((v, keyCode, event) -> {
-                    boolean rtl = v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-                    if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                        if (keyCode == (rtl ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT)) {
-                            UiFeedback.playFocus(v.getContext());
-                            openSleepTimer(-1);
-                            return true;
-                        }
-                        if (keyCode == (rtl ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT)) {
-                            UiFeedback.playFocus(v.getContext());
-                            openSleepTimer(1);
-                            return true;
-                        }
-                    }
-                    return false;
+                v.setOnClickListener(view -> {
+                    UiFeedback.playClick(view);
+                    openSleepTimerControl();
                 });
                 break;
             case QuickSettingsPrefs.TILE_REARRANGE:
-                row.setOnClickListener(v -> openRearrange());
+                v.setOnClickListener(view -> {
+                    UiFeedback.playClick(view);
+                    openRearrange();
+                });
                 break;
             case QuickSettingsPrefs.TILE_NOTIFICATIONS:
-                notificationsValueView = addTrailingValue(row, "");
-                row.setOnClickListener(v -> openNotifications());
+                v.setOnClickListener(view -> {
+                    UiFeedback.playClick(view);
+                    openNotifications();
+                });
                 break;
             case QuickSettingsPrefs.TILE_BOOST_RAM:
-                boostRamValueView = addTrailingValue(row, "");
-                row.setOnClickListener(v -> runRamBoost());
-                row.setOnLongClickListener(v -> {
+                v.setOnClickListener(view -> {
+                    UiFeedback.playClick(view);
+                    runRamBoost();
+                });
+                v.setOnLongClickListener(view -> {
+                    UiFeedback.playClick(view);
                     RamManagerDialog.show(this, this::refreshTileBadges);
                     return true;
                 });
                 break;
+            default:
+                v.setOnClickListener(view -> {
+                    UiFeedback.playClick(view);
+                    launchSystemSettings(SystemSettings.intent(this, Settings.ACTION_SETTINGS), holder.tileId);
+                });
+                break;
         }
-        AppleTvUi.attachRowFocus(row, animateTransitions, reducedMotion,
-                Motion.QS_ROW_FOCUS_SCALE, Motion.QS_ROW_FOCUS_MS, null);
-        return row;
     }
 
-    private void addTrailingChevron(LinearLayout row) {
-        ImageView chevron = new ImageView(this);
-        chevron.setImageResource(R.drawable.ic_chevron_right);
-        chevron.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        chevron.setImageTintList(AppleTvUi.rowValueColors(palette));
-        chevron.setImageTintMode(PorterDuff.Mode.SRC_IN);
-        chevron.setDuplicateParentStateEnabled(true);
-        chevron.setScaleX(row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1f : 1f);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(14), dp(14));
-        lp.setMarginStart(dp(8));
-        row.addView(chevron, lp);
+    private void applyTileVisualState(TileViewHolder h, String subText, int visualState) {
+        if (h == null) return;
+        applyTileVisualColors(h, visualState);
+        if (h.sub != null) {
+            if (subText != null && !subText.isEmpty()) {
+                h.sub.setText(subText);
+                h.sub.setVisibility(View.VISIBLE);
+            } else {
+                h.sub.setText("");
+                h.sub.setVisibility(View.GONE);
+            }
+        }
     }
 
-    private TextView addTrailingValue(LinearLayout row, String initialText) {
-        TextView tv = new TextView(this);
-        tv.setText(initialText);
-        tv.setTextColor(AppleTvUi.rowValueColors(palette));
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        tv.setTypeface(AppleTvUi.sansRegular());
-        tv.setSingleLine(true);
-        tv.setDuplicateParentStateEnabled(true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMarginStart(dp(10));
-        row.addView(tv, lp);
-        return tv;
-    }
-
-    private void addSleepTimerTrailing(LinearLayout row) {
-        ImageView leftArr = new ImageView(this);
-        leftArr.setImageResource(R.drawable.ic_chevron_left);
-        leftArr.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        leftArr.setImageTintList(AppleTvUi.rowValueColors(palette));
-        leftArr.setImageTintMode(PorterDuff.Mode.SRC_IN);
-        leftArr.setDuplicateParentStateEnabled(true);
-        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(dp(14), dp(14));
-        lLp.setMarginStart(dp(8));
-        lLp.setMarginEnd(dp(6));
-        row.addView(leftArr, lLp);
-
-        sleepTimerValueView = new TextView(this);
-        sleepTimerValueView.setTextColor(AppleTvUi.rowValueColors(palette));
-        sleepTimerValueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        sleepTimerValueView.setTypeface(AppleTvUi.sansRegular());
-        sleepTimerValueView.setGravity(Gravity.CENTER);
-        sleepTimerValueView.setMinWidth(dp(44));
-        sleepTimerValueView.setSingleLine(true);
-        sleepTimerValueView.setDuplicateParentStateEnabled(true);
-        row.addView(sleepTimerValueView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        ImageView rightArr = new ImageView(this);
-        rightArr.setImageResource(R.drawable.ic_chevron_right);
-        rightArr.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        rightArr.setImageTintList(AppleTvUi.rowValueColors(palette));
-        rightArr.setImageTintMode(PorterDuff.Mode.SRC_IN);
-        rightArr.setDuplicateParentStateEnabled(true);
-        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(dp(14), dp(14));
-        rLp.setMarginStart(dp(6));
-        row.addView(rightArr, rLp);
+    private void applyTileVisualColors(TileViewHolder h, int visualState) {
+        if (h == null) return;
+        h.visualState = visualState;
+        h.root.setBackground(AppleTvUi.qsTileDrawable(this, palette, visualState));
+        if (h.icon != null) {
+            h.icon.setImageTintList(AppleTvUi.qsTileIconColors(palette, visualState));
+            h.icon.setImageTintMode(PorterDuff.Mode.SRC_IN);
+        }
+        if (h.title != null) {
+            h.title.setTextColor(AppleTvUi.qsTileTitleColors(palette, visualState));
+        }
+        if (h.sub != null) {
+            h.sub.setTextColor(AppleTvUi.qsTileSubColors(palette, visualState));
+        }
+        if (h.chevron != null) {
+            h.chevron.setImageTintList(AppleTvUi.qsTileSubColors(palette, visualState));
+            h.chevron.setImageTintMode(PorterDuff.Mode.SRC_IN);
+            h.chevron.setScaleX(h.root.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1f : 1f);
+        }
     }
 
     private void renderEditControlsList(String restoreKey) {
@@ -532,8 +710,8 @@ public final class QuickSettingsActivity extends Activity {
             row.setTag(tileId);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(34));
-            row.setPaddingRelative(dp(14), dp(6), dp(14), dp(6));
+            row.setMinimumHeight(dp(36));
+            row.setPaddingRelative(dp(10), dp(6), dp(10), dp(6));
             row.setFocusable(true);
             row.setClickable(true);
             row.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
@@ -548,13 +726,13 @@ public final class QuickSettingsActivity extends Activity {
             icon.setImageTintList(AppleTvUi.tileIconColors(palette));
             icon.setImageTintMode(PorterDuff.Mode.SRC_IN);
             icon.setDuplicateParentStateEnabled(true);
-            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(19), dp(19));
-            iLp.setMarginEnd(dp(12));
+            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+            iLp.setMarginEnd(dp(10));
             row.addView(icon, iLp);
 
             TextView title = new TextView(this);
             title.setText(tileLabelRes(tileId));
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             title.setTypeface(AppleTvUi.sansMedium());
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
@@ -575,10 +753,13 @@ public final class QuickSettingsActivity extends Activity {
             });
 
             quickTilesContainer.addView(row);
-            renderedRows.add(row);
+            renderedEditRows.add(row);
             if (tileId.equals(restoreKey) || (restoreKey == null && focusTarget == null)) {
                 focusTarget = row;
             }
+        }
+        if (focusTarget == null && !renderedEditRows.isEmpty()) {
+            focusTarget = renderedEditRows.get(0);
         }
         if (focusTarget != null) {
             final View ft = focusTarget;
@@ -587,43 +768,72 @@ public final class QuickSettingsActivity extends Activity {
     }
 
     private void wireFocusOrder() {
-        int n = renderedRows.size();
-        for (int i = 0; i < n; i++) {
-            View row = renderedRows.get(i);
-            int id = row.getId();
-            if (!QuickSettingsPrefs.TILE_SLEEP_TIMER.equals(tileIdForViewId(id))) {
-                row.setNextFocusLeftId(id);
-                row.setNextFocusRightId(id);
+        boolean rtl = layoutMainPanel != null && layoutMainPanel.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        Map<Integer, QuickSettingsGrid.FocusLinks> links;
+        if (editMode) {
+            int[] rowIds = new int[renderedEditRows.size()];
+            for (int i = 0; i < renderedEditRows.size(); i++) {
+                rowIds[i] = renderedEditRows.get(i).getId();
             }
-            row.setNextFocusUpId(i > 0 ? renderedRows.get(i - 1).getId() : id);
-            row.setNextFocusDownId(i + 1 < n ? renderedRows.get(i + 1).getId() : R.id.btnEditControls);
+            links = QuickSettingsGrid.computeEditListFocus(R.id.btnAllSettings, rowIds, R.id.btnEditControls);
+        } else {
+            boolean showMedia = quickMediaCard != null && quickMediaCard.getVisibility() == View.VISIBLE;
+            int[] mediaIds = showMedia
+                    ? new int[]{R.id.quickMediaOpen, R.id.quickMediaPlayPause, R.id.quickMediaNext}
+                    : new int[0];
+            int[] gridIds = new int[renderedGridTileIds.size()];
+            for (int i = 0; i < renderedGridTileIds.size(); i++) {
+                TileViewHolder h = tileHolders.get(renderedGridTileIds.get(i));
+                gridIds[i] = h != null ? h.root.getId() : View.NO_ID;
+            }
+            int notifId = renderedNotificationsBar ? R.id.tileNotifications : 0;
+            links = QuickSettingsGrid.computeGridFocus(
+                    R.id.btnAllSettings, mediaIds, gridIds, notifId, R.id.btnEditControls, rtl);
         }
-        if (btnEditControls != null && btnAllSettings != null) {
-            int lastRowId = n > 0 ? renderedRows.get(n - 1).getId() : R.id.btnEditControls;
-            btnEditControls.setNextFocusUpId(lastRowId);
-            btnEditControls.setNextFocusDownId(R.id.btnEditControls);
-            btnEditControls.setNextFocusLeftId(R.id.btnEditControls);
-            btnEditControls.setNextFocusRightId(R.id.btnAllSettings);
-
-            btnAllSettings.setNextFocusUpId(lastRowId);
-            btnAllSettings.setNextFocusDownId(R.id.btnAllSettings);
-            btnAllSettings.setNextFocusLeftId(R.id.btnEditControls);
-            btnAllSettings.setNextFocusRightId(R.id.btnAllSettings);
-        }
+        applyFocusLinks(links);
     }
 
-    private static String tileIdForViewId(int viewId) {
-        if (viewId == R.id.tileSleepTimer) return QuickSettingsPrefs.TILE_SLEEP_TIMER;
-        return "";
+    private void applyFocusLinks(Map<Integer, QuickSettingsGrid.FocusLinks> links) {
+        if (links == null) return;
+        for (Map.Entry<Integer, QuickSettingsGrid.FocusLinks> entry : links.entrySet()) {
+            View v = findViewById(entry.getKey());
+            if (v == null) continue;
+            QuickSettingsGrid.FocusLinks fl = entry.getValue();
+            v.setNextFocusLeftId(fl.left);
+            v.setNextFocusRightId(fl.right);
+            v.setNextFocusUpId(fl.up);
+            v.setNextFocusDownId(fl.down);
+        }
     }
 
     private void focusFirstControl() {
-        if (!renderedRows.isEmpty() && renderedRows.get(0).isFocusable()) {
-            renderedRows.get(0).requestFocus();
-            return;
+        if (!renderedGridTileIds.isEmpty()) {
+            TileViewHolder first = tileHolders.get(renderedGridTileIds.get(0));
+            if (first != null && first.root.isFocusable()) {
+                first.root.requestFocus();
+                return;
+            }
+        }
+        if (renderedNotificationsBar) {
+            TileViewHolder notif = tileHolders.get(QuickSettingsPrefs.TILE_NOTIFICATIONS);
+            if (notif != null && notif.root.isFocusable()) {
+                notif.root.requestFocus();
+                return;
+            }
         }
         if (btnEditControls != null) btnEditControls.requestFocus();
         else if (btnAllSettings != null) btnAllSettings.requestFocus();
+    }
+
+    private void restoreFocusByTileId(String tileId) {
+        if (tileId != null) {
+            TileViewHolder h = tileHolders.get(tileId);
+            if (h != null && h.root.isAttachedToWindow() && h.root.isFocusable()) {
+                h.root.requestFocus();
+                return;
+            }
+        }
+        focusFirstControl();
     }
 
     private int dp(int dp) {
@@ -709,7 +919,10 @@ public final class QuickSettingsActivity extends Activity {
 
     private void openInputs() {
         Intent inputsIntent = new Intent("com.android.tv.action.VIEW_INPUTS");
-        if (safeStart(inputsIntent)) return;
+        if (!SystemSettings.isStub(getPackageManager().resolveActivity(inputsIntent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY))
+                && safeStart(inputsIntent)) {
+            return;
+        }
 
         Intent localInputs = new Intent(this, MainActivity.class)
                 .setAction(MainActivity.ACTION_VIEW_INPUTS)
@@ -725,56 +938,274 @@ public final class QuickSettingsActivity extends Activity {
     }
 
     private void openDisplay() {
-        if (safeStart(SystemSettings.displayIntent(this))) return;
-        safeStart(SystemSettings.intent(this, Settings.ACTION_SETTINGS));
+        if (launchSystemSettings(SystemSettings.displayIntent(this), QuickSettingsPrefs.TILE_DISPLAY)) return;
+        launchSystemSettings(SystemSettings.intent(this, Settings.ACTION_SETTINGS), QuickSettingsPrefs.TILE_DISPLAY);
     }
 
     private void openSound() {
-        Intent soundIntent = new Intent("com.android.tv.action.VIEW_SOUND_SETTINGS");
-        if (safeStart(soundIntent)) return;
-        if (safeStart(SystemSettings.intent(this, Settings.ACTION_SOUND_SETTINGS))) return;
-        safeStart(SystemSettings.intent(this, Settings.ACTION_SETTINGS));
+        launchSystemSettings(SystemSettings.soundIntent(this), QuickSettingsPrefs.TILE_SOUND);
     }
 
     private void openWifi() {
-        if (safeStart(SystemSettings.intent(this, Settings.ACTION_WIFI_SETTINGS))) return;
-        safeStart(SystemSettings.intent(this, Settings.ACTION_WIRELESS_SETTINGS));
+        launchSystemSettings(SystemSettings.wifiIntent(this), QuickSettingsPrefs.TILE_WIFI);
     }
 
     private void openBluetooth() {
-        Intent sliceIntent = new Intent("android.settings.SLICE_SETTINGS")
-                .addCategory(Intent.CATEGORY_DEFAULT)
-                .putExtra("slice_uri", "content://com.android.tv.settings.accessories.sliceprovider/general");
-        if (safeStart(sliceIntent)) return;
-
-        Intent addAccessory = new Intent()
-                .setClassName("com.android.tv.settings", "com.android.tv.settings.accessories.AddAccessoryActivity");
-        if (safeStart(addAccessory)) return;
-
-        Intent pairer = new Intent("com.google.android.tv.googletvremotepairer.action.BLUETOOTH_PAIRING");
-        if (safeStart(pairer)) return;
-
-        safeStart(SystemSettings.intent(this, Settings.ACTION_SETTINGS));
+        launchSystemSettings(SystemSettings.bluetoothIntent(this), QuickSettingsPrefs.TILE_BLUETOOTH);
     }
 
-    private void openSleepTimer(int delta) {
+    private void openSleepTimerControl() {
+        if (sleepTimerOverlay == null || sleepOverlayOpen) return;
+        ensureSleepTimerOverlayViews();
+        sleepOverlayOpen = true;
+        sleepInitialMinutes = SleepTimer.chosen(this);
+        if (panel instanceof ViewGroup) {
+            ((ViewGroup) panel).setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
+        themeSleepOverlay();
+        refreshSleepOverlayUi();
+        sleepTimerOverlay.setVisibility(View.VISIBLE);
+        Motion.animateModalOpen(sleepOverlayScrim, sleepOverlayCard, animationsEnabled, reducedMotion,
+                sleepOverlayAnimToken);
+        sleepTimerOverlay.post(() -> {
+            if (sleepOverlayOpen && sleepOverlayStepper != null) {
+                sleepOverlayStepper.requestFocus();
+            }
+        });
+    }
+
+    private void ensureSleepTimerOverlayViews() {
+        if (sleepOverlayCard != null || sleepTimerOverlay == null) return;
+
+        sleepOverlayScrim = new View(this);
+        sleepOverlayScrim.setOnClickListener(v -> closeSleepTimerControl(true));
+        sleepTimerOverlay.addView(sleepOverlayScrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        sleepOverlayCard = new LinearLayout(this);
+        sleepOverlayCard.setOrientation(LinearLayout.VERTICAL);
+        sleepOverlayCard.setPadding(dp(16), dp(16), dp(16), dp(14));
+        sleepOverlayCard.setClickable(true);
+        sleepOverlayCard.setClipChildren(false);
+        sleepOverlayCard.setClipToPadding(false);
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+                dp(256), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
+        cardLp.setMarginEnd(dp(32));
+        cardLp.topMargin = dp(24);
+        cardLp.bottomMargin = dp(24);
+        sleepTimerOverlay.addView(sleepOverlayCard, cardLp);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        sleepOverlayCard.addView(header);
+
+        sleepOverlayHeaderIcon = new ImageView(this);
+        sleepOverlayHeaderIcon.setImageResource(R.drawable.ic_timer);
+        sleepOverlayHeaderIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams hiLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        hiLp.setMarginEnd(dp(8));
+        header.addView(sleepOverlayHeaderIcon, hiLp);
+
+        sleepOverlayTitle = new TextView(this);
+        sleepOverlayTitle.setText(R.string.tile_sleep_timer);
+        sleepOverlayTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
+        sleepOverlayTitle.setTypeface(AppleTvUi.sansMedium());
+        sleepOverlayTitle.setIncludeFontPadding(false);
+        header.addView(sleepOverlayTitle);
+
+        sleepOverlayStatus = new TextView(this);
+        sleepOverlayStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        sleepOverlayStatus.setTypeface(AppleTvUi.sansRegular());
+        sleepOverlayStatus.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.topMargin = dp(5);
+        stLp.bottomMargin = dp(14);
+        sleepOverlayCard.addView(sleepOverlayStatus, stLp);
+
+        sleepOverlayStepper = new LinearLayout(this);
+        sleepOverlayStepper.setId(View.generateViewId());
+        sleepOverlayStepper.setOrientation(LinearLayout.HORIZONTAL);
+        sleepOverlayStepper.setGravity(Gravity.CENTER_VERTICAL);
+        sleepOverlayStepper.setMinimumHeight(dp(48));
+        sleepOverlayStepper.setPaddingRelative(dp(14), dp(8), dp(14), dp(8));
+        sleepOverlayStepper.setFocusable(true);
+        sleepOverlayStepper.setClickable(true);
+        sleepOverlayStepper.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        sleepOverlayCard.addView(sleepOverlayStepper, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        sleepOverlayLeftArr = new ImageView(this);
+        sleepOverlayLeftArr.setImageResource(R.drawable.ic_chevron_left);
+        sleepOverlayLeftArr.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        sleepOverlayLeftArr.setDuplicateParentStateEnabled(true);
+        sleepOverlayStepper.addView(sleepOverlayLeftArr, new LinearLayout.LayoutParams(dp(16), dp(16)));
+
+        sleepOverlayValue = new TextView(this);
+        sleepOverlayValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        sleepOverlayValue.setTypeface(AppleTvUi.sansMedium());
+        sleepOverlayValue.setGravity(Gravity.CENTER);
+        sleepOverlayValue.setIncludeFontPadding(false);
+        sleepOverlayValue.setSingleLine(true);
+        sleepOverlayValue.setDuplicateParentStateEnabled(true);
+        sleepOverlayStepper.addView(sleepOverlayValue, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        sleepOverlayRightArr = new ImageView(this);
+        sleepOverlayRightArr.setImageResource(R.drawable.ic_chevron_right);
+        sleepOverlayRightArr.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        sleepOverlayRightArr.setDuplicateParentStateEnabled(true);
+        sleepOverlayStepper.addView(sleepOverlayRightArr, new LinearLayout.LayoutParams(dp(16), dp(16)));
+
+        sleepOverlayStepper.setOnClickListener(v -> {
+            UiFeedback.playClick(v);
+            closeSleepTimerControl(true);
+        });
+        sleepOverlayStepper.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            boolean rtl = v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            if (keyCode == (rtl ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT)) {
+                UiFeedback.playFocus(v.getContext());
+                stepSleepTimer(-1);
+                return true;
+            }
+            if (keyCode == (rtl ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                UiFeedback.playFocus(v.getContext());
+                stepSleepTimer(1);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                return true;
+            }
+            return false;
+        });
+
+        LinearLayout dotsRow = new LinearLayout(this);
+        dotsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams drLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        drLp.topMargin = dp(12);
+        sleepOverlayCard.addView(dotsRow, drLp);
+
+        sleepOverlayDots = new View[SleepTimer.STEPS.length];
+        for (int i = 0; i < SleepTimer.STEPS.length; i++) {
+            View dot = new View(this);
+            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(0, dp(4), 1f);
+            if (i > 0) dLp.setMarginStart(dp(4));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(2));
+            dot.setBackground(bg);
+            dotsRow.addView(dot, dLp);
+            sleepOverlayDots[i] = dot;
+        }
+
+        sleepOverlayHint = new TextView(this);
+        sleepOverlayHint.setText(R.string.qs_sleep_adjust_hint);
+        sleepOverlayHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        sleepOverlayHint.setTypeface(AppleTvUi.sansRegular());
+        sleepOverlayHint.setMaxLines(2);
+        sleepOverlayHint.setGravity(Gravity.CENTER);
+        sleepOverlayHint.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hLp.topMargin = dp(12);
+        sleepOverlayCard.addView(sleepOverlayHint, hLp);
+    }
+
+    private void themeSleepOverlay() {
+        if (sleepOverlayCard == null) return;
+        sleepOverlayScrim.setBackgroundColor(palette.light ? 0x55081827 : 0x77040E18);
+        sleepOverlayCard.setBackground(AppleTvUi.dialogDrawable(this, palette));
+        sleepOverlayHeaderIcon.setImageTintList(ColorStateList.valueOf(palette.accent));
+        sleepOverlayHeaderIcon.setImageTintMode(PorterDuff.Mode.SRC_IN);
+        sleepOverlayTitle.setTextColor(palette.textPrimary);
+        sleepOverlayStatus.setTextColor(palette.textSecondary);
+        sleepOverlayStepper.setBackground(AppleTvUi.rowDrawable(this, palette));
+        sleepOverlayLeftArr.setImageTintList(AppleTvUi.rowValueColors(palette));
+        sleepOverlayLeftArr.setImageTintMode(PorterDuff.Mode.SRC_IN);
+        sleepOverlayValue.setTextColor(AppleTvUi.rowTitleColors(palette));
+        sleepOverlayRightArr.setImageTintList(AppleTvUi.rowValueColors(palette));
+        sleepOverlayRightArr.setImageTintMode(PorterDuff.Mode.SRC_IN);
+        sleepOverlayHint.setTextColor(palette.textMuted);
+        refreshSleepOverlayDots(SleepTimer.chosen(this));
+    }
+
+    private void stepSleepTimer(int delta) {
         int current = SleepTimer.chosen(this);
         int minutes = delta < 0 ? SleepTimer.prev(current) : SleepTimer.next(current);
         SleepTimer.set(this, minutes);
         showSleepTimer();
-        String msg = minutes == 0 ? getString(R.string.sleep_timer_off)
-                : getString(SleepTimer.helper() != null ? R.string.sleep_timer_set : R.string.sleep_timer_no_helper, minutes);
-        if (sleepToast != null) sleepToast.cancel();
-        sleepToast = Toast.makeText(this, msg, minutes != 0 && SleepTimer.helper() == null ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT);
-        sleepToast.show();
+        refreshSleepOverlayUi();
+    }
+
+    private void refreshSleepOverlayUi() {
+        if (sleepOverlayCard == null) return;
+        int chosen = SleepTimer.chosen(this);
+        int left = SleepTimer.minutesLeft(this);
+        if (left > 0) {
+            sleepOverlayValue.setText(getString(R.string.qs_sleep_min_fmt, left));
+            sleepOverlayStatus.setText(getString(R.string.sleep_timer_left, left));
+        } else {
+            sleepOverlayValue.setText(R.string.opt_off);
+            sleepOverlayStatus.setText(R.string.sleep_timer_off);
+        }
+        refreshSleepOverlayDots(chosen);
+    }
+
+    private void refreshSleepOverlayDots(int chosenMinutes) {
+        if (sleepOverlayDots == null) return;
+        int activeIdx = 0;
+        for (int i = 0; i < SleepTimer.STEPS.length; i++) {
+            if (SleepTimer.STEPS[i] == chosenMinutes) {
+                activeIdx = i;
+                break;
+            }
+        }
+        for (int i = 0; i < sleepOverlayDots.length; i++) {
+            View dot = sleepOverlayDots[i];
+            if (dot != null && dot.getBackground() instanceof GradientDrawable) {
+                boolean active = activeIdx > 0 && i <= activeIdx;
+                ((GradientDrawable) dot.getBackground()).setColor(active ? palette.accent : palette.sliderTrack);
+            }
+        }
+    }
+
+    private void closeSleepTimerControl(boolean showChangeToast) {
+        if (!sleepOverlayOpen || sleepTimerOverlay == null) return;
+        sleepOverlayOpen = false;
+        if (panel instanceof ViewGroup) {
+            ((ViewGroup) panel).setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        }
+        int finalMinutes = SleepTimer.chosen(this);
+        if (showChangeToast && finalMinutes != sleepInitialMinutes) {
+            String msg = finalMinutes == 0 ? getString(R.string.sleep_timer_off)
+                    : getString(SleepTimer.helper() != null ? R.string.sleep_timer_set : R.string.sleep_timer_no_helper,
+                            finalMinutes);
+            if (sleepToast != null) sleepToast.cancel();
+            sleepToast = Toast.makeText(this, msg,
+                    finalMinutes != 0 && SleepTimer.helper() == null ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT);
+            sleepToast.show();
+        }
+        showSleepTimer();
+        Motion.animateModalClose(sleepOverlayScrim, sleepOverlayCard, animationsEnabled, reducedMotion,
+                sleepOverlayAnimToken, () -> {
+                    if (!sleepOverlayOpen && sleepTimerOverlay != null) {
+                        sleepTimerOverlay.setVisibility(View.GONE);
+                    }
+                });
+        restoreFocusByTileId(QuickSettingsPrefs.TILE_SLEEP_TIMER);
     }
 
     private void showSleepTimer() {
-        if (sleepTimerValueView == null) return;
+        TileViewHolder h = tileHolders.get(QuickSettingsPrefs.TILE_SLEEP_TIMER);
+        if (h == null) return;
         int left = SleepTimer.minutesLeft(this);
-        sleepTimerValueView.setText(left == 0
-                ? getString(R.string.opt_off)
-                : getString(R.string.qs_sleep_min_fmt, left));
+        if (left > 0) {
+            applyTileVisualState(h, getString(R.string.qs_sleep_min_fmt, left), AppleTvUi.QS_STATE_ACTIVE);
+        } else {
+            applyTileVisualState(h, getString(R.string.opt_off), AppleTvUi.QS_STATE_NORMAL);
+        }
     }
 
     private void openNotifications() {
@@ -795,64 +1226,86 @@ public final class QuickSettingsActivity extends Activity {
     private void runRamBoost() {
         if (boostingRam) return;
         boostingRam = true;
-        if (boostRamValueView != null) {
-            boostRamValueView.setText(R.string.boost_ram_running);
+        TileViewHolder holder = tileHolders.get(QuickSettingsPrefs.TILE_BOOST_RAM);
+        if (holder != null) {
+            applyTileVisualState(holder, getString(R.string.boost_ram_running), AppleTvUi.QS_STATE_ACTIVE);
         }
         LauncherExecutors.io().execute(() -> {
             MemoryBooster.BoostResult res = MemoryBooster.boost(this);
             LauncherExecutors.main().post(() -> {
                 boostingRam = false;
                 if (isFinishing() || isDestroyed()) return;
-                if (boostRamValueView != null) {
-                    boostRamValueView.setText(getString(R.string.qs_boost_free_fmt, res.after.freeMb));
+                TileViewHolder target = tileHolders.get(QuickSettingsPrefs.TILE_BOOST_RAM);
+                if (target != null) {
+                    applyTileVisualState(target, getString(R.string.qs_boost_free_fmt, res.after.freeMb),
+                            AppleTvUi.QS_STATE_NORMAL);
                 }
                 Toast.makeText(this, MemoryBooster.formatResultMessage(this, res), Toast.LENGTH_LONG).show();
             });
         });
     }
 
+    private void refreshNotificationsBadge() {
+        TileViewHolder holder = tileHolders.get(QuickSettingsPrefs.TILE_NOTIFICATIONS);
+        if (holder == null) return;
+        int count = GuardRevival.snapshot().size();
+        if (count > 0) {
+            applyTileVisualState(holder, String.valueOf(count), AppleTvUi.QS_STATE_ACTIVE);
+        } else if (GuardRevival.isConnected()) {
+            applyTileVisualState(holder, "0", AppleTvUi.QS_STATE_NORMAL);
+        } else {
+            applyTileVisualState(holder, getString(R.string.qs_unavailable), AppleTvUi.QS_STATE_UNAVAILABLE);
+        }
+    }
+
     private void refreshTileBadges() {
-        if (notificationsValueView != null) {
-            int count = GuardRevival.snapshot().size();
-            notificationsValueView.setText(count > 0 ? String.valueOf(count)
-                    : (GuardRevival.isConnected() ? "0" : ""));
-        }
-        if (wifiValueView != null) {
-            final TextView wifiTarget = wifiValueView;
+        refreshNotificationsBadge();
+
+        final TileViewHolder wifiTarget = tileHolders.get(QuickSettingsPrefs.TILE_WIFI);
+        if (wifiTarget != null) {
             LauncherExecutors.io().execute(() -> {
-                String label = readRealWifiState();
+                LiveStatus status = readRealWifiStatus();
                 LauncherExecutors.main().post(() -> {
-                    if (!isFinishing() && !isDestroyed() && wifiValueView == wifiTarget) {
-                        wifiTarget.setText(label);
+                    if (!isFinishing() && !isDestroyed()
+                            && tileHolders.get(QuickSettingsPrefs.TILE_WIFI) == wifiTarget) {
+                        applyTileVisualState(wifiTarget, status.label, status.visualState);
                     }
                 });
             });
         }
-        if (bluetoothValueView != null) {
-            final TextView btTarget = bluetoothValueView;
+
+        final TileViewHolder btTarget = tileHolders.get(QuickSettingsPrefs.TILE_BLUETOOTH);
+        if (btTarget != null) {
             LauncherExecutors.io().execute(() -> {
-                String label = readRealBluetoothState();
+                LiveStatus status = readRealBluetoothStatus();
                 LauncherExecutors.main().post(() -> {
-                    if (!isFinishing() && !isDestroyed() && bluetoothValueView == btTarget) {
-                        btTarget.setText(label);
+                    if (!isFinishing() && !isDestroyed()
+                            && tileHolders.get(QuickSettingsPrefs.TILE_BLUETOOTH) == btTarget) {
+                        applyTileVisualState(btTarget, status.label, status.visualState);
                     }
                 });
             });
         }
-        if (boostRamValueView != null) {
-            final TextView target = boostRamValueView;
+
+        final TileViewHolder ramTarget = tileHolders.get(QuickSettingsPrefs.TILE_BOOST_RAM);
+        if (ramTarget != null && !boostingRam) {
             LauncherExecutors.io().execute(() -> {
                 MemoryBooster.Snapshot snap = MemoryBooster.readSnapshot(this);
+                boolean valid = snap != null && !(snap.usedMb == 0L && snap.totalMb == 1024L && snap.freeMb == 1024L);
+                String text = valid ? getString(R.string.qs_boost_free_fmt, snap.freeMb)
+                        : getString(R.string.qs_unavailable);
+                int state = valid ? AppleTvUi.QS_STATE_NORMAL : AppleTvUi.QS_STATE_UNAVAILABLE;
                 LauncherExecutors.main().post(() -> {
-                    if (!isFinishing() && !isDestroyed() && boostRamValueView == target) {
-                        target.setText(getString(R.string.qs_boost_free_fmt, snap.freeMb));
+                    if (!isFinishing() && !isDestroyed() && !boostingRam
+                            && tileHolders.get(QuickSettingsPrefs.TILE_BOOST_RAM) == ramTarget) {
+                        applyTileVisualState(ramTarget, text, state);
                     }
                 });
             });
         }
     }
 
-    private String readRealWifiState() {
+    private LiveStatus readRealWifiStatus() {
         try {
             ConnectivityManager cm = getApplicationContext().getSystemService(ConnectivityManager.class);
             if (cm != null) {
@@ -860,50 +1313,66 @@ public final class QuickSettingsActivity extends Activity {
                 NetworkCapabilities caps = net != null ? cm.getNetworkCapabilities(net) : null;
                 if (caps != null) {
                     if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
-                        return getString(R.string.ethernet);
+                        return new LiveStatus(getString(R.string.ethernet), AppleTvUi.QS_STATE_ACTIVE);
                     }
                     if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                        return getString(R.string.opt_on);
+                        return new LiveStatus(getString(R.string.opt_on), AppleTvUi.QS_STATE_ACTIVE);
                     }
                 }
             }
             WifiManager wm = getApplicationContext().getSystemService(WifiManager.class);
             if (wm != null) {
-                return wm.isWifiEnabled() ? getString(R.string.opt_on) : getString(R.string.opt_off);
+                int ws = wm.getWifiState();
+                if (ws == WifiManager.WIFI_STATE_ENABLED || ws == WifiManager.WIFI_STATE_ENABLING) {
+                    return new LiveStatus(getString(R.string.opt_on), AppleTvUi.QS_STATE_ACTIVE);
+                }
+                if (ws == WifiManager.WIFI_STATE_DISABLED || ws == WifiManager.WIFI_STATE_DISABLING) {
+                    return new LiveStatus(getString(R.string.opt_off), AppleTvUi.QS_STATE_NORMAL);
+                }
             }
         } catch (Throwable ignored) {
         }
-        return "";
+        return new LiveStatus(getString(R.string.qs_unavailable), AppleTvUi.QS_STATE_UNAVAILABLE);
     }
 
-    private String readRealBluetoothState() {
+    private LiveStatus readRealBluetoothStatus() {
         try {
-            int val = Settings.Global.getInt(getContentResolver(), Settings.Global.BLUETOOTH_ON, -1);
-            if (val == 1) return getString(R.string.opt_on);
-            if (val == 0) return getString(R.string.opt_off);
             BluetoothManager bm = getApplicationContext().getSystemService(BluetoothManager.class);
             BluetoothAdapter adapter = bm != null ? bm.getAdapter() : null;
-            if (adapter != null) {
-                return adapter.isEnabled() ? getString(R.string.opt_on) : getString(R.string.opt_off);
+            if (adapter == null) {
+                return new LiveStatus(getString(R.string.qs_unavailable), AppleTvUi.QS_STATE_UNAVAILABLE);
             }
+            int val = Settings.Global.getInt(getContentResolver(), Settings.Global.BLUETOOTH_ON, -1);
+            if (val == 1) {
+                return new LiveStatus(getString(R.string.opt_on), AppleTvUi.QS_STATE_ACTIVE);
+            }
+            if (val == 0) {
+                return new LiveStatus(getString(R.string.opt_off), AppleTvUi.QS_STATE_NORMAL);
+            }
+            return adapter.isEnabled()
+                    ? new LiveStatus(getString(R.string.opt_on), AppleTvUi.QS_STATE_ACTIVE)
+                    : new LiveStatus(getString(R.string.opt_off), AppleTvUi.QS_STATE_NORMAL);
         } catch (SecurityException ignored) {
         } catch (Throwable ignored) {
         }
-        return "";
+        return new LiveStatus(getString(R.string.qs_unavailable), AppleTvUi.QS_STATE_UNAVAILABLE);
     }
 
     private void renderMediaState(MediaNowPlaying.State st) {
+        lastMediaState = st;
         if (quickMediaCard == null) return;
-        boolean show = cfg != null && cfg.showNowPlayingQuickSettings && st != null;
-        if (quickScroll instanceof AppleTvUi.MaxHeightScrollView) {
-            int maxScrollH = Math.max(dp(180), getResources().getDisplayMetrics().heightPixels - dp(show ? 212 : 156));
-            ((AppleTvUi.MaxHeightScrollView) quickScroll).setMaxHeightPx(maxScrollH);
-        }
+        boolean show = !editMode && cfg != null && cfg.showNowPlayingQuickSettings && st != null;
+        boolean wasVisible = quickMediaCard.getVisibility() == View.VISIBLE;
         if (!show) {
-            quickMediaCard.setVisibility(View.GONE);
+            boolean hadFocus = quickMediaCard.hasFocus();
+            setMediaCardVisible(false);
+            if (wasVisible) {
+                wireFocusOrder();
+                if (hadFocus) restoreFocusByTileId(lastFocusedTileId);
+            }
             return;
         }
-        quickMediaCard.setVisibility(View.VISIBLE);
+        setMediaCardVisible(true);
         if (quickMediaTitle != null) quickMediaTitle.setText(st.title);
         if (quickMediaArtist != null) {
             quickMediaArtist.setText(st.artist);
@@ -911,6 +1380,9 @@ public final class QuickSettingsActivity extends Activity {
         }
         if (quickMediaPlayPause != null) {
             quickMediaPlayPause.setText(st.playing ? "\u23F8" : "\u25B6");
+        }
+        if (!wasVisible) {
+            wireFocusOrder();
         }
     }
 
@@ -925,6 +1397,27 @@ public final class QuickSettingsActivity extends Activity {
             applyOpenTransition();
         } catch (Exception ignored) {
             launchingChild = false;
+        }
+    }
+
+    private boolean launchSystemSettings(Intent intent, String returnTileId) {
+        if (intent == null) return false;
+        launchingChild = true;
+        awaitingSettingsReturn = true;
+        pendingReturnTileId = returnTileId;
+        try {
+            startActivity(intent);
+            applyOpenTransition();
+            if (panel != null) panel.setVisibility(View.INVISIBLE);
+            if (scrimBackdrop != null) scrimBackdrop.setVisibility(View.INVISIBLE);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            launchingChild = false;
+            awaitingSettingsReturn = false;
+            pendingReturnTileId = null;
+            if (panel != null) panel.setVisibility(View.VISIBLE);
+            if (scrimBackdrop != null) scrimBackdrop.setVisibility(View.VISIBLE);
+            return false;
         }
     }
 
@@ -986,11 +1479,12 @@ public final class QuickSettingsActivity extends Activity {
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
                 && event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+            if (sleepOverlayOpen) {
+                closeSleepTimerControl(true);
+                return true;
+            }
             if (editMode) {
-                editMode = false;
-                renderTileArea(null);
-                animateTileAreaSwap();
-                focusFirstControl();
+                exitEditMode();
                 return true;
             }
             closeWithMorph();
@@ -998,6 +1492,7 @@ public final class QuickSettingsActivity extends Activity {
         }
         if (isSettingsCloseKey(event.getKeyCode())) {
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                if (sleepOverlayOpen) closeSleepTimerControl(false);
                 closeWithMorph();
             }
             return true;
@@ -1008,11 +1503,12 @@ public final class QuickSettingsActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        if (sleepOverlayOpen) {
+            closeSleepTimerControl(true);
+            return;
+        }
         if (editMode) {
-            editMode = false;
-            renderTileArea(null);
-            animateTileAreaSwap();
-            focusFirstControl();
+            exitEditMode();
             return;
         }
         closeWithMorph();
@@ -1033,6 +1529,21 @@ public final class QuickSettingsActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (awaitingSettingsReturn) {
+            awaitingSettingsReturn = false;
+            launchingChild = false;
+            pendingReturnTileId = null;
+            if (panel != null) panel.setVisibility(View.VISIBLE);
+            if (scrimBackdrop != null) scrimBackdrop.setVisibility(View.VISIBLE);
+            cfg = Config.load(this);
+            applyThemeSurface();
+            updateHeaderClock();
+            renderTileArea(null);
+            Motion.animateDrawerOpen(scrimBackdrop, panel, animationsEnabled, reducedMotion,
+                    getResources().getDisplayMetrics().density, drawerAnimToken, false);
+            quickTilesContainer.post(this::focusFirstControl);
+            return;
+        }
         if (closing && !isFinishing()) {
             closing = false;
             reopenedInFlight = true;
@@ -1046,6 +1557,7 @@ public final class QuickSettingsActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        GuardRevival.registerCallback(notifCallback);
         if (mediaNowPlaying != null && layoutMainPanel != null) {
             layoutMainPanel.post(() -> {
                 if (!isFinishing() && !isDestroyed() && mediaNowPlaying != null) {
@@ -1057,9 +1569,10 @@ public final class QuickSettingsActivity extends Activity {
 
     @Override
     protected void onStop() {
+        GuardRevival.unregisterCallback(notifCallback);
         Motion.cancelDrawer(scrimBackdrop, panel, drawerAnimToken);
         if (mediaNowPlaying != null) mediaNowPlaying.stop();
-        if (!isFinishing()) {
+        if (!awaitingSettingsReturn && !isFinishing()) {
             finish();
             if (!launchingChild) {
                 applyCloseTransition();
@@ -1071,9 +1584,11 @@ public final class QuickSettingsActivity extends Activity {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        String focusedId = lastFocusedTileId;
         cfg = Config.load(this);
         applyThemeSurface();
         renderTileArea(null);
+        quickTilesContainer.post(() -> restoreFocusByTileId(focusedId));
     }
 
     @Override
@@ -1084,9 +1599,36 @@ public final class QuickSettingsActivity extends Activity {
             firstResume = false;
             return;
         }
+        if (awaitingSettingsReturn) {
+            String returnTile = pendingReturnTileId;
+            awaitingSettingsReturn = false;
+            pendingReturnTileId = null;
+            if (panel != null) panel.setVisibility(View.VISIBLE);
+            if (scrimBackdrop != null) scrimBackdrop.setVisibility(View.VISIBLE);
+            cfg = Config.load(this);
+            animationsEnabled = cfg.animations;
+            animateTransitions = cfg.animations && !cfg.reducedMotion;
+            reducedMotion = cfg.reducedMotion;
+            reduceTransparency = cfg.reduceTransparency;
+            applyThemeSurface();
+            updateHeaderClock();
+            showSleepTimer();
+            refreshTileBadges();
+            View target = returnTile != null
+                    ? (tileHolders.get(returnTile) != null ? tileHolders.get(returnTile).root : null)
+                    : btnAllSettings;
+            if (target != null && target.isFocusable()) {
+                target.post(target::requestFocus);
+            } else {
+                quickTilesContainer.post(() -> restoreFocusByTileId(lastFocusedTileId));
+            }
+            return;
+        }
         if (reopenedInFlight) {
             reopenedInFlight = false;
             updateHeaderClock();
+            showSleepTimer();
+            refreshTileBadges();
             return;
         }
         cfg = Config.load(this);
@@ -1096,7 +1638,11 @@ public final class QuickSettingsActivity extends Activity {
         reduceTransparency = cfg.reduceTransparency;
         applyThemeSurface();
         updateHeaderClock();
-        if (!editMode) renderTileArea(null);
+        if (!editMode) {
+            String focused = lastFocusedTileId;
+            renderTileArea(null);
+            quickTilesContainer.post(() -> restoreFocusByTileId(focused));
+        }
     }
 
     @Override
@@ -1110,7 +1656,12 @@ public final class QuickSettingsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        GuardRevival.unregisterCallback(notifCallback);
         Motion.cancelDrawer(scrimBackdrop, panel, drawerAnimToken);
+        if (sleepTimerOverlay != null && sleepOverlayScrim != null && sleepOverlayCard != null) {
+            sleepOverlayScrim.animate().cancel();
+            sleepOverlayCard.animate().cancel();
+        }
         if (layoutMainPanel != null) {
             layoutMainPanel.animate().cancel();
         }

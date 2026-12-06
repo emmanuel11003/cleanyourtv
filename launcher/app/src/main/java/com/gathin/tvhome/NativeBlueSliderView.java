@@ -40,6 +40,7 @@ final class NativeBlueSliderView extends LinearLayout {
     private final OnValueChangedListener listener;
     private int currentValue;
     private TvOsTheme.Palette palette;
+    private boolean okPressed;
 
     NativeBlueSliderView(Context ctx, String key, int iconRes, String title,
                          int initialValue, int min, int max, int step, String unitSuffix,
@@ -65,6 +66,11 @@ final class NativeBlueSliderView extends LinearLayout {
         setFocusable(true);
         setClickable(true);
         setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+        setOnClickListener(v -> {
+            int next = currentValue + stepVal;
+            if (next > maxVal) next = minVal;
+            applyStep(next);
+        });
 
         LayoutParams rootLp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rootLp.bottomMargin = AppleTvUi.dp(ctx, 6);
@@ -182,8 +188,12 @@ final class NativeBlueSliderView extends LinearLayout {
             applyStep(currentValue + stepVal);
             return true;
         }
-        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
-            Motion.animateButtonPressDown(this, animateChanges);
+        if (isOkKey(keyCode)) {
+            if (event.getRepeatCount() == 0) {
+                okPressed = true;
+                event.startTracking();
+                Motion.animateButtonPressDown(this, animateChanges);
+            }
             return true;
         }
         return super.onKeyDown(keyCode, event);
@@ -191,14 +201,23 @@ final class NativeBlueSliderView extends LinearLayout {
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
-        if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) && !event.isCanceled()) {
+        if (isOkKey(keyCode)) {
+            boolean valid = okPressed && event.isTracking() && !event.isCanceled();
+            okPressed = false;
             Motion.animateButtonPressUp(this, animateChanges, Motion.ROW_FOCUS_SCALE);
-            int next = currentValue + stepVal;
-            if (next > maxVal) next = minVal;
-            applyStep(next);
+            if (valid) {
+                performClick();
+            }
             return true;
         }
         return super.onKeyUp(keyCode, event);
+    }
+
+    private static boolean isOkKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || keyCode == KeyEvent.KEYCODE_BUTTON_A;
     }
 
     @Override

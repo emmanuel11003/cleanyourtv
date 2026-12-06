@@ -171,6 +171,7 @@ final class SpotlightDialog {
     private int activeCategory = CAT_ALL;
     private boolean catalogReady;
     private boolean dismissing;
+    private boolean actionLaunched;
     private final int[] animToken = {0};
     private final View originFocus;
     private Runnable pendingFilter;
@@ -193,6 +194,7 @@ final class SpotlightDialog {
         scrimBackdrop = new View(host);
         scrimBackdrop.setBackgroundColor(palette.scrimColor);
         scrimBackdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        scrimBackdrop.setFocusable(false);
         scrimBackdrop.setOnClickListener(v -> dismiss());
         scrim.addView(scrimBackdrop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -203,6 +205,7 @@ final class SpotlightDialog {
         panel.setBackground(AppleTvUi.dialogDrawable(host, palette));
         panel.setPadding(dp(16), dp(14), dp(16), dp(14));
         panel.setClickable(true);
+        panel.setFocusable(false);
         panel.setClipChildren(true);
         panel.setClipToPadding(true);
         panel.setClipToOutline(true);
@@ -281,10 +284,11 @@ final class SpotlightDialog {
             TextView chip = new TextView(host);
             chip.setText(chipLabels[i]);
             chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-            chip.setTextColor(AppleTvUi.rowTitleColors(palette));
-            chip.setBackground(AppleTvUi.actionButtonDrawable(host, palette));
-            chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(14), dp(6), dp(14), dp(6));
+            chip.setTextColor(new android.content.res.ColorStateList(
+                    new int[][]{{android.R.attr.state_focused}, {android.R.attr.state_pressed},
+                            {android.R.attr.state_selected}, {}},
+                    new int[]{palette.textFocused, palette.textFocused, palette.accentOnFill,
+                            palette.textPrimary}));
             chip.setFocusable(true);
             chip.setClickable(true);
             LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
@@ -305,7 +309,12 @@ final class SpotlightDialog {
                         input.requestFocus();
                         return true;
                     }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && focusFirstResult()) {
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                        focusFirstResult();
+                        return true;
+                    }
+                    if ((keyCode == KeyEvent.KEYCODE_DPAD_LEFT && cat == 0)
+                            || (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && cat == filterChips.length - 1)) {
                         return true;
                     }
                 } else if (event.getAction() == KeyEvent.ACTION_UP && keyCode == KeyEvent.KEYCODE_BACK) {
@@ -378,7 +387,14 @@ final class SpotlightDialog {
             });
         }
 
-        popup = new PopupWindow(scrim, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, true);
+        popup = new PopupWindow(scrim, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, true) {
+            @Override
+            public void dismiss() {
+                // Back and outside touches go through the animated close as well.
+                if (forceClose || !isShowing()) super.dismiss();
+                else SpotlightDialog.this.dismiss();
+            }
+        };
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
         popup.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
@@ -388,7 +404,7 @@ final class SpotlightDialog {
             cancelPendingFilter();
             hideIme();
             if (host.openPopup == popup) host.openPopup = null;
-            if (!host.isFinishing() && !host.isDestroyed() && host.hasWindowFocus()) {
+            if (!actionLaunched && !host.isFinishing() && !host.isDestroyed() && host.hasWindowFocus()) {
                 if (originFocus != null && originFocus.isAttachedToWindow()
                         && originFocus.getVisibility() == View.VISIBLE && originFocus.isFocusable()) {
                     originFocus.requestFocus();
@@ -409,7 +425,11 @@ final class SpotlightDialog {
             }
         });
         input.setOnEditorActionListener((v, actionId, event) -> {
-            if (visibleResultCount > 0 && !rowPool.isEmpty()) {
+            boolean submit = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                    || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                    || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == KeyEvent.ACTION_DOWN);
+            if (submit && visibleResultCount > 0 && !rowPool.isEmpty()) {
                 hideIme();
                 rowPool.get(0).row.performClick();
                 return true;
@@ -424,6 +444,8 @@ final class SpotlightDialog {
                 } else {
                     filterChips[activeCategory].requestFocus();
                 }
+                return true;
+            } else if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                 return true;
             } else if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
                     && clearBtn.getVisibility() == View.VISIBLE
@@ -483,7 +505,6 @@ final class SpotlightDialog {
             boolean selected = (i == activeCategory);
             chip.setAlpha(selected ? 1f : 0.78f);
             chip.setTypeface(selected ? AppleTvUi.sansMedium() : AppleTvUi.sansRegular());
-            chip.setTextColor(AppleTvUi.rowTitleColors(palette));
             chip.setSelected(selected);
         }
     }
@@ -495,6 +516,17 @@ final class SpotlightDialog {
             resultsBox.setAlpha(0.35f);
             resultsBox.animate().alpha(1f).setDuration(host.reducedMotion ? 60L : 90L)
                     .setInterpolator(Motion.EASE_OUT).start();
+        }
+    }
+
+    private boolean forceClose;
+
+    private void closePopupNow() {
+        forceClose = true;
+        try {
+            popup.dismiss();
+        } finally {
+            forceClose = false;
         }
     }
 
@@ -532,7 +564,7 @@ final class SpotlightDialog {
             animToken[0]++;
             scrimBackdrop.animate().cancel();
             panel.animate().cancel();
-            popup.dismiss();
+            closePopupNow();
             return;
         }
         dismissing = true;
@@ -553,7 +585,7 @@ final class SpotlightDialog {
                     dismissing = false;
                     if (popup.isShowing()) {
                         try {
-                            popup.dismiss();
+                            closePopupNow();
                         } catch (IllegalArgumentException ignored) {
                         }
                     }
@@ -643,7 +675,12 @@ final class SpotlightDialog {
                         if (ri.activityInfo == null || !ri.activityInfo.exported) continue;
                         String pkg = ri.activityInfo.packageName;
                         if (pkg.equals(selfPkg) || !seen.add(pkg)) continue;
-                        String baseLabel = String.valueOf(ri.loadLabel(pm)).trim();
+                        String baseLabel;
+                        try {
+                            baseLabel = String.valueOf(ri.loadLabel(pm)).trim();
+                        } catch (RuntimeException e) {
+                            baseLabel = pkg;
+                        }
                         String custom = customLabels.get(pkg);
                         String label = (custom != null && !custom.isEmpty()) ? custom : baseLabel;
                         if (label.isEmpty()) label = pkg;
@@ -743,16 +780,16 @@ final class SpotlightDialog {
                 })));
         out.add(new Item(CAT_ACTIONS, host.getString(R.string.tile_wifi), "Network Settings",
                 "internet ethernet connection", null, null, R.drawable.ic_wifi, 0L,
-                () -> host.open(SystemSettings.intent(host, Settings.ACTION_WIFI_SETTINGS))));
+                () -> host.open(SystemSettings.wifiIntent(host))));
         out.add(new Item(CAT_ACTIONS, host.getString(R.string.tile_display), "Picture Settings",
                 "brightness contrast hdr screen", null, null, R.drawable.ic_picture, 0L,
                 () -> host.open(SystemSettings.displayIntent(host))));
         out.add(new Item(CAT_ACTIONS, host.getString(R.string.tile_sound), "Sound Settings",
                 "audio volume speakers", null, null, R.drawable.ic_sound, 0L,
-                () -> host.open(SystemSettings.intent(host, Settings.ACTION_SOUND_SETTINGS))));
+                () -> host.open(SystemSettings.soundIntent(host))));
         out.add(new Item(CAT_ACTIONS, host.getString(R.string.tile_bluetooth), "Remotes & Accessories",
                 "pair controller headphones", null, null, R.drawable.ic_bluetooth, 0L,
-                () -> host.open(SystemSettings.intent(host, Settings.ACTION_BLUETOOTH_SETTINGS))));
+                () -> host.open(SystemSettings.bluetoothIntent(host))));
         out.add(new Item(CAT_ACTIONS, host.getString(R.string.tv_settings), "Android TV System Settings",
                 "system preferences device", null, null, R.drawable.ic_settings, 0L,
                 () -> host.open(SystemSettings.intent(host, Settings.ACTION_SETTINGS))));
@@ -914,13 +951,19 @@ final class SpotlightDialog {
 
         final RowHolder holder = new RowHolder(row, iconView, title, sub, hint);
         row.setOnClickListener(v -> {
+            if (dismissing || actionLaunched) return;
             UiFeedback.playClick(v);
+            actionLaunched = true;
             dismiss();
             if (holder.boundItem != null && holder.boundItem.action != null) {
                 holder.boundItem.action.run();
             }
         });
         row.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() == KeyEvent.ACTION_DOWN
+                    && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                return true;
+            }
             if (event.getAction() == KeyEvent.ACTION_DOWN && holder.isFirst && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                 filterChips[activeCategory].requestFocus();
                 return true;
@@ -1012,12 +1055,14 @@ final class SpotlightDialog {
         });
     }
 
-    private static CharSequence highlightMatch(String title, String titleLower, String queryLower, int accentColor) {
-        if (title == null || queryLower == null || queryLower.isEmpty()) return title;
+    static CharSequence highlightMatch(String title, String titleLower, String queryLower, int accentColor) {
+        if (title == null || titleLower == null || queryLower == null || queryLower.isEmpty()) return title;
         int idx = titleLower.indexOf(queryLower);
-        if (idx < 0) return title;
-        SpannableString span = new SpannableString(title);
+        // Lower-casing can change the length (e.g. Turkish dotted I), so offsets may not map onto title.
+        if (idx < 0 || titleLower.length() != title.length()) return title;
         int end = Math.min(title.length(), idx + queryLower.length());
+        if (end <= idx) return title;
+        SpannableString span = new SpannableString(title);
         span.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), idx, end,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new android.text.style.UnderlineSpan(), idx, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

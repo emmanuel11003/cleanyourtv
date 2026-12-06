@@ -69,6 +69,10 @@ final class TvInputRouter {
         String target = wantLiveTv ? host.liveTvPkg : app;
         if (!OpenOnStart.due(boot, prefs.getInt(OpenOnStart.BOOT_KEY, -1), target, host.getPackageName())) return false;
         prefs.edit().putInt(OpenOnStart.BOOT_KEY, boot).apply();
+        if (wantLiveTv && host.bootInputId != null) {
+            openInput(host, host.bootInputId);
+            return true;
+        }
         Intent i = wantLiveTv ? liveTvIntent(host) : OpenOnStart.intent(host.getPackageManager(), app);
         if (i == null) return false;
         return openWhenReady(host, i);
@@ -91,8 +95,7 @@ final class TvInputRouter {
             if (OpenOnStart.online(host)) host.handler.post(host.openWhenOnline);
             return false;
         }
-        host.open(i);
-        return true;
+        return host.open(i);
     }
 
     static Intent liveTvIntent(MainActivity host) {
@@ -344,6 +347,7 @@ final class TvInputRouter {
                     host.getString(R.string.live_tv), -1, () -> host.open(liveTvIntent));
         }
         if (rows.getChildCount() == 0) {
+            if (host.openPopup == popup) host.openPopup = null;
             Toast.makeText(host, R.string.no_inputs, Toast.LENGTH_SHORT).show();
             return;
         }

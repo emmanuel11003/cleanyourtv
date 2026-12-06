@@ -79,7 +79,8 @@ final class SettingsBackup {
         for (Map.Entry<String, ?> e : prefs.getAll().entrySet()) {
             String key = e.getKey();
             Object val = e.getValue();
-            if (key == null || val == null || Config.SETTINGS_REVISION_KEY.equals(key)) continue;
+            if (key == null || val == null || Config.SETTINGS_REVISION_KEY.equals(key)
+                    || Config.THEME_SIGNATURE_KEY.equals(key)) continue;
             if (val instanceof Boolean) {
                 settingsObj.put(key, val);
                 typesObj.put(key, "bool");
@@ -135,9 +136,7 @@ final class SettingsBackup {
                 btnObj.put(e.getKey(), e.getValue());
             }
         }
-        if (btnObj.length() > 0) {
-            root.put("button_mappings", btnObj);
-        }
+        root.put("button_mappings", btnObj);
 
         return root.toString(2);
     }
@@ -208,39 +207,24 @@ final class SettingsBackup {
                 }
             }
 
-            // 1. Restore launcher_settings safely (merge/apply validated entries)
+            // 1. Restore launcher_settings safely (replace validated entries cleanly)
             int restoredSettings = 0;
             JSONObject settingsObj = root.optJSONObject("settings");
             JSONObject typesObj = root.optJSONObject("setting_types");
             SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
+            long nextRev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
+            String existingSig = prefs.getString(Config.THEME_SIGNATURE_KEY, null);
             SharedPreferences.Editor ed = prefs.edit();
             if (settingsObj != null) {
+                ed.clear();
                 Iterator<String> it = settingsObj.keys();
                 while (it.hasNext()) {
                     String k = it.next();
-                    if (k == null || k.isEmpty() || Config.SETTINGS_REVISION_KEY.equals(k)) continue;
+                    if (k == null || k.isEmpty() || Config.SETTINGS_REVISION_KEY.equals(k)
+                            || Config.THEME_SIGNATURE_KEY.equals(k)) continue;
                     String type = typesObj != null ? typesObj.optString(k, "") : "";
                     Object v = settingsObj.opt(k);
-                    if (v == null || v == JSONObject.NULL) continue;
-                    if ("bool".equals(type) || v instanceof Boolean) {
-                        ed.putBoolean(k, settingsObj.optBoolean(k));
-                        restoredSettings++;
-                    } else if ("int".equals(type)) {
-                        ed.putInt(k, settingsObj.optInt(k));
-                        restoredSettings++;
-                    } else if ("long".equals(type)) {
-                        ed.putLong(k, settingsObj.optLong(k));
-                        restoredSettings++;
-                    } else if ("float".equals(type)) {
-                        ed.putFloat(k, (float) settingsObj.optDouble(k));
-                        restoredSettings++;
-                    } else if (v instanceof Number) {
-                        ed.putInt(k, ((Number) v).intValue());
-                        restoredSettings++;
-                    } else if (v instanceof String) {
-                        ed.putString(k, (String) v);
-                        restoredSettings++;
-                    }
+                    if (putTypedPref(ed, k, type, v)) restoredSettings++;
                 }
             }
 
@@ -252,51 +236,117 @@ final class SettingsBackup {
                 }
             }
 
-            // 3. Restore LibraryApps sets if present
+            // 3. Restore LibraryApps sets cleanly when present
             JSONArray libAdded = root.optJSONArray("library_added");
-            if (libAdded != null) {
-                for (int i = 0; i < libAdded.length(); i++) {
-                    String pkg = libAdded.optString(i, "").trim();
-                    if (!pkg.isEmpty()) LibraryApps.save(ctx, pkg, true);
-                }
-            }
             JSONArray libRemoved = root.optJSONArray("library_removed");
-            if (libRemoved != null) {
-                for (int i = 0; i < libRemoved.length(); i++) {
-                    String pkg = libRemoved.optString(i, "").trim();
-                    if (!pkg.isEmpty()) LibraryApps.save(ctx, pkg, false);
+            if (libAdded != null || libRemoved != null) {
+                Set<String> addedSet = new java.util.HashSet<>();
+                Set<String> removedSet = new java.util.HashSet<>();
+                if (libAdded != null) {
+                    for (int i = 0; i < libAdded.length(); i++) {
+                        String pkg = libAdded.optString(i, "").trim();
+                        if (!pkg.isEmpty()) addedSet.add(pkg);
+                    }
                 }
+                if (libRemoved != null) {
+                    for (int i = 0; i < libRemoved.length(); i++) {
+                        String pkg = libRemoved.optString(i, "").trim();
+                        if (!pkg.isEmpty()) removedSet.add(pkg);
+                    }
+                }
+                LibraryApps.replaceAll(ctx, addedSet, removedSet);
             }
 
-            // 4. Restore validated config_overlay JSON if present (preserving remote key arrays)
+            // 4. Restore validated config_overlay JSON if present (compact <= 64 KB) & sync theme signature
             JSONObject overlay = root.optJSONObject("config_overlay");
             if (overlay != null) {
-                File dir = Config.dir(ctx);
-                if (dir != null && (dir.isDirectory() || dir.mkdirs())) {
-                    try {
-                        writeText(new File(dir, Config.FILE_NAME), overlay.toString(2));
-                    } catch (IOException ignored) {
+                String compact = overlay.toString();
+                if (compact.getBytes(StandardCharsets.UTF_8).length <= 64 * 1024) {
+                    File dir = Config.dir(ctx);
+                    if (dir != null && (dir.isDirectory() || dir.mkdirs())) {
+                        try {
+                            writeText(new File(dir, Config.FILE_NAME), compact);
+                        } catch (IOException ignored) {
+                        }
                     }
                 }
             }
+            String sig = Config.currentThemeSignature(ctx);
+            if (sig != null) {
+                ed.putString(Config.THEME_SIGNATURE_KEY, sig);
+            } else if (existingSig != null) {
+                ed.putString(Config.THEME_SIGNATURE_KEY, existingSig);
+            }
 
-            // 5. Restore custom remote button mappings if present in backup
+            // 5. Restore custom remote button mappings cleanly when present
             JSONObject btnObj = root.optJSONObject("button_mappings");
             if (btnObj != null) {
+                ButtonMapper.clearAll(ctx);
                 Map<Integer, String> parsed = ButtonMapper.parseMappingsJson(btnObj);
                 for (Map.Entry<Integer, String> entry : parsed.entrySet()) {
                     ButtonMapper.setMapping(ctx, entry.getKey(), entry.getValue());
                 }
             }
 
-            long rev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
-            ed.putLong(Config.SETTINGS_REVISION_KEY, rev).apply();
+            ed.putLong(Config.SETTINGS_REVISION_KEY, nextRev).apply();
             Config.invalidateCache();
             UiFeedback.refresh(ctx);
             return new Summary(true, null, restoredSettings, restoredOrder, null);
         } catch (Exception e) {
             return new Summary(false, null, 0, 0, e.getMessage());
         }
+    }
+
+    static boolean putTypedPref(SharedPreferences.Editor ed, String k, String type, Object v) {
+        if (ed == null || k == null || k.isEmpty() || v == null || v == JSONObject.NULL) return false;
+        if ("bool".equals(type)) {
+            if (!(v instanceof Boolean)) return false;
+            ed.putBoolean(k, (Boolean) v);
+            return true;
+        }
+        if ("int".equals(type)) {
+            if (!(v instanceof Number)) return false;
+            double d = ((Number) v).doubleValue();
+            if (!Double.isFinite(d)) return false;
+            ed.putInt(k, ((Number) v).intValue());
+            return true;
+        }
+        if ("long".equals(type)) {
+            if (!(v instanceof Number)) return false;
+            double d = ((Number) v).doubleValue();
+            if (!Double.isFinite(d)) return false;
+            ed.putLong(k, ((Number) v).longValue());
+            return true;
+        }
+        if ("float".equals(type)) {
+            if (!(v instanceof Number)) return false;
+            double d = ((Number) v).doubleValue();
+            if (!Double.isFinite(d)) return false;
+            ed.putFloat(k, (float) d);
+            return true;
+        }
+        if ("string".equals(type)) {
+            if (!(v instanceof String)) return false;
+            ed.putString(k, (String) v);
+            return true;
+        }
+        if (type == null || type.isEmpty()) {
+            if (v instanceof Boolean) {
+                ed.putBoolean(k, (Boolean) v);
+                return true;
+            }
+            if (v instanceof Number) {
+                double d = ((Number) v).doubleValue();
+                if (!Double.isFinite(d)) return false;
+                ed.putInt(k, ((Number) v).intValue());
+                return true;
+            }
+            if (v instanceof String) {
+                ed.putString(k, (String) v);
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String readText(File f) throws IOException {
@@ -316,15 +366,12 @@ final class SettingsBackup {
             out.write(text.getBytes(StandardCharsets.UTF_8));
             out.flush();
         }
-        if (dest.exists() && !dest.delete()) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            throw new IOException("Cannot replace " + dest.getName());
-        }
         if (!tmp.renameTo(dest)) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            throw new IOException("Cannot finalize " + dest.getName());
+            if (!dest.exists() || !dest.delete() || !tmp.renameTo(dest)) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                throw new IOException("Cannot finalize " + dest.getName());
+            }
         }
     }
 }

@@ -13,14 +13,14 @@
         android:background="#8A040E18"
         android:importantForAccessibility="no" />
 
-    <!-- Native Blue Floating Right Quick Settings Panel (326dp wide, wraps to controls height) -->
+    <!-- Native Blue Floating Right Quick Settings Panel (272dp x 504dp matching Haier TV settings) -->
     <FrameLayout
         android:id="@+id/panel"
-        android:layout_width="326dp"
-        android:layout_height="wrap_content"
+        android:layout_width="272dp"
+        android:layout_height="match_parent"
         android:layout_gravity="end|center_vertical"
-        android:layout_marginTop="16dp"
-        android:layout_marginBottom="16dp"
+        android:layout_marginTop="18dp"
+        android:layout_marginBottom="18dp"
         android:layout_marginEnd="24dp"
         android:background="@drawable/quick_panel_frosted_bg"
         android:clickable="true"
@@ -28,144 +28,142 @@
         android:clipToPadding="true"
         android:elevation="6dp"
         android:focusable="false"
-        android:paddingStart="14dp"
-        android:paddingTop="16dp"
-        android:paddingEnd="14dp"
+        android:paddingStart="8dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="8dp"
         android:paddingBottom="12dp">
 
         <LinearLayout
             android:id="@+id/layoutMainPanel"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:clipChildren="true"
             android:clipToPadding="true"
             android:orientation="vertical">
 
-            <!-- Centered Header: Quick Settings + contextual subtitle with live time & date -->
+            <!-- Compact Header: Time & Date on the left, All settings action on the right -->
             <LinearLayout
+                android:id="@+id/quickHeaderRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_horizontal"
-                android:orientation="vertical"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:paddingBottom="2dp">
-
-                <TextView
-                    android:id="@+id/quickTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@string/font_medium"
-                    android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:singleLine="true"
-                    android:text="@string/quick_settings_title"
-                    android:textColor="#FFF5F9FF"
-                    android:textSize="21sp" />
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp">
 
                 <LinearLayout
-                    android:id="@+id/quickSubtitleRow"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:paddingEnd="6dp">
 
-                    <TextView
-                        android:id="@+id/quickContext"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="@string/font_regular"
-                        android:includeFontPadding="false"
-                        android:singleLine="true"
-                        android:text="@string/qs_subtitle_home"
-                        android:textColor="#FFAFC9DD"
-                        android:textSize="12sp" />
+                        android:gravity="bottom"
+                        android:orientation="horizontal">
 
-                    <TextView
-                        android:id="@+id/quickSubSep1"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="5dp"
-                        android:layout_marginEnd="5dp"
-                        android:fontFamily="@string/font_regular"
-                        android:includeFontPadding="false"
-                        android:text="·"
-                        android:textColor="#FF829CAE"
-                        android:textSize="12sp" />
+                        <com.gathin.tvhome.LiveClockView
+                            android:id="@+id/quickClock"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@string/font_medium"
+                            android:includeFontPadding="false"
+                            android:singleLine="true"
+                            android:textColor="#FFF5F9FF"
+                            android:textSize="18sp" />
 
-                    <com.gathin.tvhome.LiveClockView
-                        android:id="@+id/quickClock"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="@string/font_regular"
-                        android:includeFontPadding="false"
-                        android:singleLine="true"
-                        android:textColor="#FFAFC9DD"
-                        android:textSize="12sp" />
-
-                    <TextClock
-                        android:id="@+id/quickAmPm"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="2dp"
-                        android:fontFamily="@string/font_regular"
-                        android:format12Hour="a"
-                        android:format24Hour=""
-                        android:includeFontPadding="false"
-                        android:singleLine="true"
-                        android:textAllCaps="true"
-                        android:textColor="#FFAFC9DD"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/quickSubSep2"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="5dp"
-                        android:layout_marginEnd="5dp"
-                        android:fontFamily="@string/font_regular"
-                        android:includeFontPadding="false"
-                        android:text="·"
-                        android:textColor="#FF829CAE"
-                        android:textSize="12sp" />
+                        <TextClock
+                            android:id="@+id/quickAmPm"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:fontFamily="@string/font_regular"
+                            android:format12Hour="a"
+                            android:format24Hour=""
+                            android:includeFontPadding="false"
+                            android:singleLine="true"
+                            android:textAllCaps="true"
+                            android:textColor="#FFAFC9DD"
+                            android:textSize="10.5sp" />
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/quickDate"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
                         android:ellipsize="end"
                         android:fontFamily="@string/font_regular"
                         android:includeFontPadding="false"
                         android:singleLine="true"
                         android:textColor="#FFAFC9DD"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnAllSettings"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:background="@drawable/appletv_row_frosted"
+                    android:clickable="true"
+                    android:descendantFocusability="blocksDescendants"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp">
+
+                    <ImageView
+                        android:id="@+id/btnAllSettingsIcon"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="5dp"
+                        android:contentDescription="@null"
+                        android:duplicateParentState="true"
+                        android:src="@drawable/ic_settings"
+                        android:tint="@color/appletv_row_title_color" />
+
+                    <TextView
+                        android:id="@+id/btnAllSettingsLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:duplicateParentState="true"
+                        android:ellipsize="end"
+                        android:fontFamily="@string/font_medium"
+                        android:singleLine="true"
+                        android:text="@string/all_settings"
+                        android:textColor="@color/appletv_row_title_color"
                         android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Independent Quick Settings Media Now Playing Bar -->
+            <!-- Optional Quick Settings Media Now Playing Bar -->
             <LinearLayout
                 android:id="@+id/quickMediaCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="3dp"
                 android:layout_marginTop="8dp"
-                android:layout_marginEnd="4dp"
+                android:layout_marginEnd="3dp"
                 android:background="@drawable/quick_tile_frosted_bg"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="10dp"
+                android:paddingStart="8dp"
                 android:paddingTop="6dp"
-                android:paddingEnd="8dp"
+                android:paddingEnd="6dp"
                 android:paddingBottom="6dp"
                 android:visibility="gone">
 
                 <ImageView
                     android:id="@+id/quickMediaIcon"
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_music"
                     android:tint="#FFE4F5FF" />
@@ -174,8 +172,8 @@
                     android:id="@+id/quickMediaOpen"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_marginStart="5dp"
+                    android:layout_marginEnd="5dp"
                     android:layout_weight="1"
                     android:background="@drawable/appletv_row_frosted"
                     android:clickable="true"
@@ -196,7 +194,7 @@
                         android:fontFamily="@string/font_medium"
                         android:singleLine="true"
                         android:textColor="@color/quick_tile_text_color"
-                        android:textSize="12.5sp" />
+                        android:textSize="12sp" />
 
                     <TextView
                         android:id="@+id/quickMediaArtist"
@@ -207,13 +205,13 @@
                         android:fontFamily="@string/font_body"
                         android:singleLine="true"
                         android:textColor="@color/quick_tile_sub_color"
-                        android:textSize="10.5sp" />
+                        android:textSize="10sp" />
                 </LinearLayout>
 
                 <TextView
                     android:id="@+id/quickMediaPlayPause"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
                     android:background="@drawable/quick_tile_frosted_bg"
                     android:clickable="true"
                     android:contentDescription="@string/media_play_pause"
@@ -221,12 +219,12 @@
                     android:gravity="center"
                     android:text="⏯"
                     android:textColor="@color/quick_tile_text_color"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
 
                 <TextView
                     android:id="@+id/quickMediaNext"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
                     android:layout_marginStart="4dp"
                     android:background="@drawable/quick_tile_frosted_bg"
                     android:clickable="true"
@@ -235,15 +233,16 @@
                     android:gravity="center"
                     android:text="⏭"
                     android:textColor="@color/quick_tile_text_color"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
 
-            <!-- Scrollable Single-Column Controls List or Edit Controls Checklist -->
+            <!-- Scrollable Two-Column Controls Grid or Single-Column Edit Controls Checklist -->
             <ScrollView
                 android:id="@+id/quickScroll"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_height="0dp"
+                android:layout_marginTop="10dp"
+                android:layout_weight="1"
                 android:clipChildren="true"
                 android:clipToPadding="true"
                 android:fadingEdgeLength="16dp"
@@ -258,20 +257,20 @@
                     android:clipChildren="false"
                     android:clipToPadding="false"
                     android:orientation="vertical"
-                    android:paddingStart="4dp"
+                    android:paddingStart="3dp"
                     android:paddingTop="2dp"
-                    android:paddingEnd="4dp"
+                    android:paddingEnd="3dp"
                     android:paddingBottom="4dp" />
             </ScrollView>
 
-            <!-- Clearly Separated Footer: Edit Controls | All settings -->
+            <!-- Footer Divider & Edit Controls Button -->
             <View
                 android:id="@+id/quickFooterDivider"
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="3dp"
                 android:layout_marginTop="8dp"
-                android:layout_marginEnd="4dp"
+                android:layout_marginEnd="3dp"
                 android:layout_marginBottom="8dp"
                 android:background="#FF294760" />
 
@@ -283,27 +282,26 @@
                 android:clipToPadding="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp">
+                android:paddingStart="3dp"
+                android:paddingEnd="3dp">
 
                 <LinearLayout
                     android:id="@+id/btnEditControls"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
+                    android:layout_width="match_parent"
+                    android:layout_height="36dp"
                     android:background="@drawable/appletv_row_frosted"
                     android:clickable="true"
                     android:descendantFocusability="blocksDescendants"
                     android:focusable="true"
                     android:gravity="center"
                     android:orientation="horizontal"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp">
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp">
 
                     <ImageView
                         android:id="@+id/btnEditControlsIcon"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
                         android:layout_marginEnd="6dp"
                         android:contentDescription="@null"
                         android:duplicateParentState="true"
@@ -320,54 +318,19 @@
                         android:singleLine="true"
                         android:text="@string/qs_edit_controls"
                         android:textColor="@color/appletv_row_title_color"
-                        android:textSize="13.5sp" />
-                </LinearLayout>
-
-                <View
-                    android:id="@+id/quickFooterVertDivider"
-                    android:layout_width="1dp"
-                    android:layout_height="20dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="#FF294760" />
-
-                <LinearLayout
-                    android:id="@+id/btnAllSettings"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/appletv_row_frosted"
-                    android:clickable="true"
-                    android:descendantFocusability="blocksDescendants"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="horizontal"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp">
-
-                    <ImageView
-                        android:id="@+id/btnAllSettingsIcon"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:layout_marginEnd="6dp"
-                        android:contentDescription="@null"
-                        android:duplicateParentState="true"
-                        android:src="@drawable/ic_settings"
-                        android:tint="@color/appletv_row_title_color" />
-
-                    <TextView
-                        android:id="@+id/btnAllSettingsLabel"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:duplicateParentState="true"
-                        android:ellipsize="end"
-                        android:fontFamily="@string/font_medium"
-                        android:singleLine="true"
-                        android:text="@string/all_settings"
-                        android:textColor="@color/appletv_row_title_color"
-                        android:textSize="13.5sp" />
+                        android:textSize="13sp" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>
+
+    <!-- Compact Sleep Timer Stepper Overlay -->
+    <FrameLayout
+        android:id="@+id/sleepTimerOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:elevation="12dp"
+        android:visibility="gone" />
 </FrameLayout>

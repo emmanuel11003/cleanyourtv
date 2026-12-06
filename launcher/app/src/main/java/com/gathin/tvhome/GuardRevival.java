@@ -159,13 +159,17 @@ public class GuardRevival extends NotificationListenerService {
 
         CharSequence title = null;
         CharSequence text = null;
-        Bundle extras = notif.extras;
-        if (extras != null) {
-            title = extras.getCharSequence(Notification.EXTRA_TITLE);
-            text = extras.getCharSequence(Notification.EXTRA_TEXT);
-            if (text == null) {
-                text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
+        try {
+            Bundle extras = notif.extras;
+            if (extras != null) {
+                title = extras.getCharSequence(Notification.EXTRA_TITLE);
+                text = extras.getCharSequence(Notification.EXTRA_TEXT);
+                if (text == null) {
+                    text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
+                }
             }
+        } catch (RuntimeException ignored) {
+            // A third-party Parcelable in extras (BadParcelableException) must not crash the launcher.
         }
 
         return new Item(key, packageName, title, text, postTime, notif.contentIntent);
@@ -173,6 +177,7 @@ public class GuardRevival extends NotificationListenerService {
 
     @Override
     public void onListenerConnected() {
+        stopWaiting();
         unlocked = DirectBoot.runWhenUnlocked(this, () -> {
             unlocked = null;
             GuardKeep.ensureHomeKey(this);
@@ -196,7 +201,12 @@ public class GuardRevival extends NotificationListenerService {
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null) return;
-        Item item = extractItem(sbn);
+        Item item;
+        try {
+            item = extractItem(sbn);
+        } catch (RuntimeException e) {
+            return;
+        }
         if (item != null) {
             addOrUpdateLocked(item);
         } else {
@@ -214,6 +224,7 @@ public class GuardRevival extends NotificationListenerService {
 
     @Override
     public void onListenerDisconnected() {
+        stopWaiting();
         instance = null;
         synchronized (GuardRevival.class) {
             items.clear();

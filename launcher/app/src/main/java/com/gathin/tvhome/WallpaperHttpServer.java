@@ -94,7 +94,7 @@ final class WallpaperHttpServer {
             throw last != null ? last : new IOException("No free port");
         }
         running = true;
-        ThreadPoolExecutor exec = new ThreadPoolExecutor(0, 4, 30L, TimeUnit.SECONDS,
+        ThreadPoolExecutor exec = new ThreadPoolExecutor(4, 4, 30L, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(16), r -> {
             Thread t = new Thread(r, "tvhome-sync-io");
             t.setDaemon(true);
@@ -102,13 +102,13 @@ final class WallpaperHttpServer {
         });
         exec.allowCoreThreadTimeOut(true);
         pool = exec;
+        final ServerSocket ss = serverSocket;
         Thread acceptThread = new Thread(() -> {
-            while (running) {
+            while (running && !ss.isClosed()) {
                 try {
-                    Socket client = serverSocket.accept();
-                    client.setSoTimeout(30_000);
+                    Socket client = ss.accept();
                     try {
-                        pool.execute(() -> handleClient(client));
+                        exec.execute(() -> handleClient(client));
                     } catch (RuntimeException rejected) {
                         try {
                             client.close();
@@ -116,7 +116,7 @@ final class WallpaperHttpServer {
                         }
                     }
                 } catch (IOException e) {
-                    if (running) break;
+                    if (!running || ss.isClosed()) break;
                 }
             }
         }, "tvhome-sync-accept");
@@ -141,32 +141,39 @@ final class WallpaperHttpServer {
     }
 
     private void handleClient(Socket socket) {
-        try (Socket s = socket;
-             BufferedInputStream in = new BufferedInputStream(s.getInputStream());
-             OutputStream out = s.getOutputStream()) {
-            String requestLine = readLine(in);
-            if (requestLine == null || requestLine.isEmpty()) return;
+        try (Socket s = socket) {
+            s.setSoTimeout(30_000);
+            try (BufferedInputStream in = new BufferedInputStream(s.getInputStream());
+                 OutputStream out = s.getOutputStream()) {
+                String requestLine = readLine(in);
+                if (requestLine == null || requestLine.isEmpty()) return;
 
-            String[] parts = requestLine.split(" ");
-            if (parts.length < 2) {
-                writeJson(out, 400, "{\"ok\":false,\"error\":\"Bad request\"}");
-                return;
-            }
-            String method = parts[0].toUpperCase(Locale.ROOT);
-            String rawPath = parts[1];
-
-            Map<String, String> headers = new HashMap<>();
-            String line;
-            while ((line = readLine(in)) != null && !line.isEmpty()) {
-                int colon = line.indexOf(':');
-                if (colon > 0) {
-                    headers.put(line.substring(0, colon).trim().toLowerCase(Locale.ROOT),
-                            line.substring(colon + 1).trim());
+                String[] parts = requestLine.split(" ");
+                if (parts.length < 2) {
+                    writeJson(out, 400, "{\"ok\":false,\"error\":\"Bad request\"}");
+                    return;
                 }
-            }
+                String method = parts[0].toUpperCase(Locale.ROOT);
+                String rawPath = parts[1];
 
-            dispatch(method, rawPath, headers, in, out);
-        } catch (IOException ignored) {
+                Map<String, String> headers = new HashMap<>();
+                String line;
+                int headerCount = 0;
+                while ((line = readLine(in)) != null && !line.isEmpty()) {
+                    if (++headerCount > 64) {
+                        writeJson(out, 400, "{\"ok\":false,\"error\":\"Too many headers\"}");
+                        return;
+                    }
+                    int colon = line.indexOf(':');
+                    if (colon > 0) {
+                        headers.put(line.substring(0, colon).trim().toLowerCase(Locale.ROOT),
+                                line.substring(colon + 1).trim());
+                    }
+                }
+
+                dispatch(method, rawPath, headers, in, out);
+            }
+        } catch (IOException | RuntimeException | OutOfMemoryError ignored) {
         }
     }
 
@@ -260,22 +267,48 @@ final class WallpaperHttpServer {
 
     private static byte[] readBounded(InputStream in, int contentLength, long maxBytes) throws IOException {
         if (contentLength <= 0 || contentLength > maxBytes) throw new IOException("Invalid content length");
-        byte[] buf = new byte[contentLength];
-        int offset = 0;
-        while (offset < contentLength) {
-            int n = in.read(buf, offset, contentLength - offset);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(Math.min(65536, contentLength));
+        byte[] chunk = new byte[Math.min(32768, contentLength)];
+        int total = 0;
+        while (total < contentLength) {
+            int want = Math.min(chunk.length, contentLength - total);
+            int n = in.read(chunk, 0, want);
             if (n < 0) throw new IOException("Unexpected EOF");
-            offset += n;
+            out.write(chunk, 0, n);
+            total += n;
         }
-        return buf;
+        return out.toByteArray();
+    }
+
+    static String formatErrorJson(String error) {
+        String raw = error == null ? "Failed" : error;
+        StringBuilder sb = new StringBuilder(raw.length() + 32);
+        sb.append("{\"ok\":false,\"error\":\"");
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '"' || c == '\\') {
+                sb.append('\\').append(c);
+            } else if (c == '\n') {
+                sb.append("\\n");
+            } else if (c == '\r') {
+                sb.append("\\r");
+            } else if (c == '\t') {
+                sb.append("\\t");
+            } else if (c < 0x20) {
+                sb.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+            } else {
+                sb.append(c);
+            }
+        }
+        sb.append("\"}");
+        return sb.toString();
     }
 
     private static void writeResult(OutputStream out, Result r) throws IOException {
         if (r.ok) {
             writeJson(out, 200, "{\"ok\":true}");
         } else {
-            String msg = r.error == null ? "Failed" : r.error.replace("\"", "'");
-            writeJson(out, r.httpCode, "{\"ok\":false,\"error\":\"" + msg + "\"}");
+            writeJson(out, r.httpCode, formatErrorJson(r.error));
         }
     }
 

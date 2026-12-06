@@ -135,8 +135,11 @@ public final class LauncherSettingsActivity extends Activity {
     private TextView heroHeading;
     private TextView heroSummary;
     private View wallpaperPreviewBox;
+    private View wallpaperPreviewFrame;
     private ImageView wallpaperPreviewImg;
     private TextView wallpaperPreviewCaption;
+    private boolean backPressedDown;
+    private boolean backupBusy;
     private TextView settingsBreadcrumb;
     private TextView settingsTitle;
     private ScrollView settingsScroll;
@@ -200,6 +203,7 @@ public final class LauncherSettingsActivity extends Activity {
         settingsRows = findViewById(R.id.settingsRows);
 
         View previewFrame = findViewById(R.id.wallpaperPreviewFrame);
+        wallpaperPreviewFrame = previewFrame;
         if (previewFrame != null) {
             final float r = AppleTvUi.dp(this, TvOsTheme.ROW_RADIUS_DP);
             previewFrame.setOutlineProvider(new ViewOutlineProvider() {
@@ -241,6 +245,7 @@ public final class LauncherSettingsActivity extends Activity {
         if (firstResume) {
             firstResume = false;
             UiFeedback.refresh(this);
+            scheduleAppearanceBoundary();
             return;
         }
         UiFeedback.refresh(this);
@@ -362,10 +367,19 @@ public final class LauncherSettingsActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_UP && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
-            if (popScreen()) return true;
-            finish();
-            return true;
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) backPressedDown = true;
+                return true;
+            }
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                boolean valid = backPressedDown && !event.isCanceled();
+                backPressedDown = false;
+                if (!valid) return true;
+                if (popScreen()) return true;
+                finish();
+                return true;
+            }
         }
         return super.dispatchKeyEvent(event);
     }
@@ -383,6 +397,7 @@ public final class LauncherSettingsActivity extends Activity {
         if (heroIcon != null) heroIcon.setImageTintList(ColorStateList.valueOf(palette.iconPrimary));
         if (heroHeading != null) heroHeading.setTextColor(palette.textPrimary);
         if (heroSummary != null) heroSummary.setTextColor(palette.textSecondary);
+        if (wallpaperPreviewFrame != null) wallpaperPreviewFrame.setBackgroundColor(palette.groupBg);
         if (wallpaperPreviewCaption != null) wallpaperPreviewCaption.setTextColor(palette.textSecondary);
         if (settingsBreadcrumb != null) settingsBreadcrumb.setTextColor(palette.accent);
         if (settingsTitle != null) settingsTitle.setTextColor(palette.textPrimary);
@@ -416,6 +431,8 @@ public final class LauncherSettingsActivity extends Activity {
     private void pushScreen(String screenId) {
         String prevLeftKey = lastLeftVisualKey;
         captureCurrentFocusToTop();
+        pendingFocusKey = null;
+        pendingScrollY = -1;
         navStack.add(new NavFrame(screenId, null, 0));
         renderCurrentScreen(null, 0, false);
         boolean leftChanged = prevLeftKey == null || !prevLeftKey.equals(lastLeftVisualKey);
@@ -425,6 +442,8 @@ public final class LauncherSettingsActivity extends Activity {
     private boolean popScreen() {
         if (navStack.size() <= 1) return false;
         String prevLeftKey = lastLeftVisualKey;
+        pendingFocusKey = null;
+        pendingScrollY = -1;
         navStack.remove(navStack.size() - 1);
         NavFrame target = currentFrame();
         renderCurrentScreen(target.focusedKey, target.scrollY, false);
@@ -828,6 +847,7 @@ public final class LauncherSettingsActivity extends Activity {
                     choices.edit().putString(Config.APPEARANCE_KEY, next).apply();
                     markChanged();
                     refreshSurfacePaletteInPlace();
+                    scheduleAppearanceBoundary();
                     return appearanceSummaryLabel();
                 }, () -> pushScreen(SCR_APPEARANCE_MODE));
         addInlineSelectorRow("pick_home_size", R.drawable.ic_apps,
@@ -849,10 +869,10 @@ public final class LauncherSettingsActivity extends Activity {
                 "Show wallpaper behind the Home screen grid.", v -> {
                     if (v) {
                         String prev = choices.getString(PREV_WALLPAPER_KEY, null);
-                        if (prev != null && !"none".equals(prev)) {
+                        if (isSelectableWallpaperChoice(prev, Config.dir(this))) {
                             choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, prev).apply();
                         } else {
-                            choices.edit().remove(Config.WALLPAPER_CHOICE_KEY).apply();
+                            choices.edit().remove(Config.WALLPAPER_CHOICE_KEY).remove(PREV_WALLPAPER_KEY).apply();
                         }
                     } else {
                         String cur = choices.getString(Config.WALLPAPER_CHOICE_KEY, null);
@@ -862,6 +882,7 @@ public final class LauncherSettingsActivity extends Activity {
                         choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, "none").apply();
                     }
                     markChanged();
+                    updateRowValue("pick_wallpaper", currentWallpaperLabel());
                 });
 
         addNavRow("pick_wallpaper", R.drawable.ic_picture, getString(R.string.wallpaper_label), currentWallpaperLabel(),
@@ -907,6 +928,7 @@ public final class LauncherSettingsActivity extends Activity {
                     choices.edit().putString(Config.APPEARANCE_KEY, TvOsTheme.APPEARANCE_LIGHT).apply();
                     markChanged();
                     applyRootBackdrop();
+                    scheduleAppearanceBoundary();
                     popScreen();
                 });
         addChoiceRow("app_dark", getString(R.string.opt_appearance_dark),
@@ -915,6 +937,7 @@ public final class LauncherSettingsActivity extends Activity {
                     choices.edit().putString(Config.APPEARANCE_KEY, TvOsTheme.APPEARANCE_DARK).apply();
                     markChanged();
                     applyRootBackdrop();
+                    scheduleAppearanceBoundary();
                     popScreen();
                 });
         String autoResolved = TvOsTheme.resolveLight(TvOsTheme.APPEARANCE_AUTO,
@@ -927,6 +950,7 @@ public final class LauncherSettingsActivity extends Activity {
                     choices.edit().putString(Config.APPEARANCE_KEY, TvOsTheme.APPEARANCE_AUTO).apply();
                     markChanged();
                     applyRootBackdrop();
+                    scheduleAppearanceBoundary();
                     popScreen();
                 });
     }
@@ -971,11 +995,31 @@ public final class LauncherSettingsActivity extends Activity {
         List<File> collection = dir == null ? Collections.emptyList()
                 : WallpaperRotation.images(new File(dir, "wallpapers"));
         File customFile = findCustomWallpaperFile();
+        String customPath = customFile != null ? customFile.getAbsolutePath() : null;
+        boolean isCustomSelected = customFile != null && (customPath.equals(chosen)
+                || customFile.getName().equals(chosen)
+                || config.wallpapers.contains(customFile));
+        boolean isCollectionSelected = chosen != null && WallpaperRotation.find(collection, chosen) != null;
+        boolean defaultSelected = chosen == null || (!"none".equals(chosen) && !isCustomSelected && !isCollectionSelected);
 
-        addChoiceRow("wp_default", getString(R.string.wallpaper_theme_default), chosen == null,
+        Runnable previewCurrent = () -> {
+            if ("none".equals(chosen)) {
+                updatePreview(null, getString(R.string.wallpaper_none));
+            } else if (isCustomSelected) {
+                updatePreview(customFile, getString(R.string.sync_custom));
+            } else if (isCollectionSelected) {
+                File f = WallpaperRotation.find(collection, chosen);
+                updatePreview(f, R.drawable.default_wallpaper, f != null ? f.getName() : getString(R.string.wallpaper_theme_default));
+            } else {
+                updatePreview(findThemeDefaultFile(dir), R.drawable.default_wallpaper,
+                        getString(R.string.wallpaper_theme_default));
+            }
+        };
+
+        addChoiceRow("wp_default", getString(R.string.wallpaper_theme_default), defaultSelected,
                 () -> updatePreview(findThemeDefaultFile(dir), R.drawable.default_wallpaper,
                         getString(R.string.wallpaper_theme_default)), () -> {
-                    choices.edit().remove(Config.WALLPAPER_CHOICE_KEY).apply();
+                    choices.edit().remove(Config.WALLPAPER_CHOICE_KEY).remove(PREV_WALLPAPER_KEY).apply();
                     markChanged();
                     popScreen();
                 });
@@ -988,35 +1032,43 @@ public final class LauncherSettingsActivity extends Activity {
                 });
 
         if (customFile != null) {
-            final String path = customFile.getAbsolutePath();
-            boolean isCustomSelected = path.equals(chosen)
-                    || customFile.getName().equals(chosen)
-                    || config.wallpapers.contains(customFile);
+            final String path = customPath;
             addChoiceRow("wp_custom_saved", "Uploaded / Custom Image", isCustomSelected,
                     () -> updatePreview(customFile, "Custom Wallpaper"), () -> {
-                        choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, path).apply();
+                        choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, path)
+                                .remove(PREV_WALLPAPER_KEY).apply();
                         markChanged();
                         popScreen();
                     });
+            createRow("wp_clear_custom", R.drawable.ic_delete, getString(R.string.wallpaper_clear_custom),
+                    null, "Delete the saved custom Home wallpaper and restore the default.",
+                    RowKind.ACTION, false, () -> {
+                        WallpaperSyncService.directClear(this, "home");
+                        Toast.makeText(this, R.string.sync_cleared, Toast.LENGTH_SHORT).show();
+                        markChanged();
+                        renderCurrentScreen("wp_default", settingsScroll != null ? settingsScroll.getScrollY() : 0);
+                    }, () -> updatePreview(customFile, "Custom Wallpaper"));
         }
 
         for (File f : collection) {
             final String name = f.getName();
             addChoiceRow("wp_file_" + name, name, name.equals(chosen),
                     () -> updatePreview(f, name), () -> {
-                        choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, name).apply();
+                        choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, name)
+                                .remove(PREV_WALLPAPER_KEY).apply();
                         markChanged();
                         popScreen();
                     });
         }
 
-        addActionRow("wp_pick_storage", getString(R.string.wallpaper_custom_browse), null,
-                "Open Android document picker to import a JPG or PNG image.",
-                () -> launchDocumentImagePicker(PICK_WALLPAPER_REQUEST));
+        createRow("wp_pick_storage", 0, getString(R.string.wallpaper_custom_browse), null,
+                "Open Android photo/image picker to import a JPG, PNG, or WebP image.",
+                RowKind.ACTION, false, () -> launchDocumentImagePicker(PICK_WALLPAPER_REQUEST), previewCurrent);
 
-        addNavRow("wp_upload_phone", getString(R.string.set_upload_from_phone), syncServerStatusLabel(),
+        createRow("wp_upload_phone", 0, getString(R.string.set_upload_from_phone), syncServerStatusLabel(),
                 "Start local Wi-Fi server to upload wallpapers from your phone.",
-                () -> launchOwnedExternal(new Intent(this, WallpaperSyncActivity.class)));
+                RowKind.CHEVRON, false, () -> launchOwnedExternal(new Intent(this, WallpaperSyncActivity.class)), previewCurrent);
+        previewCurrent.run();
     }
 
     private void buildGlassGlowScreen() {
@@ -1203,6 +1255,7 @@ public final class LauncherSettingsActivity extends Activity {
                             .putInt("columns", nextLarge ? TvOsTheme.LARGE_PRESET_COLUMNS : TvOsTheme.DEFAULT_PRESET_COLUMNS)
                             .apply();
                     markChanged();
+                    updateInlineRowValue("pick_columns", String.valueOf(config.columns));
                     return homeSizeSummaryLabel();
                 }, () -> pushScreen(SCR_HOME_SIZE));
         addInlineSelectorRow("pick_columns", 0, getString(R.string.columns_label),
@@ -1210,6 +1263,7 @@ public final class LauncherSettingsActivity extends Activity {
                     int next = Math.max(4, Math.min(7, config.columns + delta));
                     choices.edit().putInt("columns", next).putString(Config.HOME_SIZE_KEY, TvOsTheme.SIZE_CUSTOM).apply();
                     markChanged();
+                    updateInlineRowValue("pick_home_size_layout", homeSizeSummaryLabel());
                     return String.valueOf(config.columns);
                 }, () -> pushScreen(SCR_COLUMNS));
         addInlineSelectorRow("pick_rows_below", 0, getString(R.string.rows_below_dock_label),
@@ -1226,8 +1280,11 @@ public final class LauncherSettingsActivity extends Activity {
                 });
         addSwitchRow("sw_dock_row", "Separate Dock Row", config.dockRow,
                 "Keep the dock in its own dedicated row above the grid.", v -> {
-                    choices.edit().putBoolean("dock_row", v).apply();
+                    SharedPreferences.Editor ed = choices.edit().putBoolean("dock_row", v);
+                    if (!v) ed.putBoolean("single_row", false);
+                    ed.apply();
                     markChanged();
+                    if (!v) setSwitchRowState("sw_single_row", false);
                 });
         addSwitchRow("sw_dock_title", "Show Focused App Title", config.dockTitle,
                 "Show large title above the focused dock app.", v -> {
@@ -1251,8 +1308,11 @@ public final class LauncherSettingsActivity extends Activity {
                 });
         addSwitchRow("sw_single_row", "Single-Row Horizontal Dock", config.singleRow,
                 "Place all apps into one sideways-scrolling dock row.", v -> {
-                    choices.edit().putBoolean("single_row", v).apply();
+                    SharedPreferences.Editor ed = choices.edit().putBoolean("single_row", v);
+                    if (v) ed.putBoolean("dock_row", true);
+                    ed.apply();
                     markChanged();
+                    if (v) setSwitchRowState("sw_dock_row", true);
                 });
         addSwitchRow("sw_fill_dock", "Fill Empty Dock Slots", config.fillDock,
                 "Automatically fill unused dock slots with grid apps.", v -> {
@@ -1393,10 +1453,10 @@ public final class LauncherSettingsActivity extends Activity {
                 () -> pushScreen(SCR_NOW_PLAYING));
         addNavRow("android_display", "Display Settings (Android)", null,
                 "Opens Android TV picture mode, resolution, and HDR settings.",
-                () -> launchAndroidSettings(Settings.ACTION_DISPLAY_SETTINGS));
+                () -> launchAndroidSettings(SystemSettings.displayIntent(this)));
         addNavRow("android_sound", "Sound Settings (Android)", null,
                 "Opens Android TV audio output, surround, and speaker settings.",
-                () -> launchAndroidSettings(Settings.ACTION_SOUND_SETTINGS));
+                () -> launchAndroidSettings(SystemSettings.soundIntent(this)));
         addNavRow("open_qs", getString(R.string.quick_settings_title), null,
                 "Open the Quick Settings overlay.",
                 () -> launchOwnedExternal(new Intent(this, QuickSettingsActivity.class)));
@@ -1442,6 +1502,8 @@ public final class LauncherSettingsActivity extends Activity {
                             .putInt("home_idle_clock_minutes", mins)
                             .apply();
                     markChanged();
+                    updateInlineRowValue("pick_ss_timeout",
+                            config.homeIdleClockMinutes <= 0 ? getString(R.string.opt_off) : config.homeIdleClockMinutes + " min");
                 });
 
         boolean showCalendar = "calendar".equals(choices.getString(Config.SCREENSAVER_STYLE_KEY, "calendar"));
@@ -1460,6 +1522,7 @@ public final class LauncherSettingsActivity extends Activity {
                     int next = steps[(idx + delta + steps.length) % steps.length];
                     choices.edit().putBoolean("screensaver_enabled", next > 0).putInt("home_idle_clock_minutes", next).apply();
                     markChanged();
+                    setSwitchRowState("sw_ss_idle", next > 0);
                     return config.homeIdleClockMinutes <= 0 ? getString(R.string.opt_off) : config.homeIdleClockMinutes + " min";
                 }, () -> pushScreen(SCR_SS_IDLE_TIMEOUT));
 
@@ -1504,7 +1567,7 @@ public final class LauncherSettingsActivity extends Activity {
 
         addNavRow("android_dream", R.drawable.ic_settings, "Screen Saver Settings (Android)", null,
                 "Select the system Daydream / Screen Saver in Android TV settings.",
-                () -> launchAndroidSettings(Settings.ACTION_DREAM_SETTINGS));
+                () -> launchAndroidSettings(SystemSettings.screensaverIntent(this)));
     }
 
     private void buildIdleTimeoutScreen() {
@@ -1543,35 +1606,50 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private void buildScreensaverWallpaperPickerScreen() {
-        String path = choices.getString(Config.SCREENSAVER_WALLPAPER_KEY, null);
-        File curFile = (path != null && !path.isEmpty()) ? new File(path) : null;
-        File dir = Config.dir(this);
-        File fallbackHome = findCustomWallpaperFile() != null ? findCustomWallpaperFile() : findThemeDefaultFile(dir);
+        File curFile = findCustomScreensaverFile();
+        File fallbackHome = !config.wallpapers.isEmpty() ? config.wallpapers.get(0) : null;
+        Runnable previewCurrent = () -> {
+            if (curFile != null) {
+                updatePreview(curFile, curFile.getName());
+            } else {
+                updatePreview(fallbackHome, R.drawable.default_wallpaper, getString(R.string.sync_follows_home));
+            }
+        };
 
-        addChoiceRow("sswp_follow_home", getString(R.string.sync_follows_home), curFile == null || !curFile.isFile(),
+        addChoiceRow("sswp_follow_home", getString(R.string.sync_follows_home), curFile == null,
                 () -> updatePreview(fallbackHome, R.drawable.default_wallpaper, getString(R.string.sync_follows_home)), () -> {
                     choices.edit().remove(Config.SCREENSAVER_WALLPAPER_KEY).apply();
                     markChanged();
                     popScreen();
                 });
 
-        if (curFile != null && curFile.isFile()) {
+        if (curFile != null) {
+            final String path = curFile.getAbsolutePath();
             addChoiceRow("sswp_custom", "Custom Screensaver Image", true,
                     () -> updatePreview(curFile, curFile.getName()), () -> {
-                        choices.edit().putString(Config.SCREENSAVER_WALLPAPER_KEY, curFile.getAbsolutePath())
+                        choices.edit().putString(Config.SCREENSAVER_WALLPAPER_KEY, path)
                                 .putString(Config.SCREENSAVER_BG_KEY, "wallpaper").apply();
                         markChanged();
                         popScreen();
                     });
+            createRow("sswp_clear_custom", R.drawable.ic_delete, getString(R.string.wallpaper_clear_custom),
+                    null, "Delete the dedicated screensaver image and follow Home wallpaper.",
+                    RowKind.ACTION, false, () -> {
+                        WallpaperSyncService.directClear(this, "screensaver");
+                        Toast.makeText(this, R.string.sync_cleared, Toast.LENGTH_SHORT).show();
+                        markChanged();
+                        renderCurrentScreen("sswp_follow_home", settingsScroll != null ? settingsScroll.getScrollY() : 0);
+                    }, () -> updatePreview(curFile, curFile.getName()));
         }
 
-        addActionRow("sswp_pick_storage", getString(R.string.wallpaper_custom_browse), null,
+        createRow("sswp_pick_storage", 0, getString(R.string.wallpaper_custom_browse), null,
                 "Choose a dedicated screensaver image from storage.",
-                () -> launchDocumentImagePicker(PICK_SCREENSAVER_WALLPAPER_REQUEST));
+                RowKind.ACTION, false, () -> launchDocumentImagePicker(PICK_SCREENSAVER_WALLPAPER_REQUEST), previewCurrent);
 
-        addNavRow("sswp_upload_phone", getString(R.string.set_upload_from_phone), syncServerStatusLabel(),
+        createRow("sswp_upload_phone", 0, getString(R.string.set_upload_from_phone), syncServerStatusLabel(),
                 "Upload a screensaver image over Wi-Fi from your phone.",
-                () -> launchOwnedExternal(new Intent(this, WallpaperSyncActivity.class)));
+                RowKind.CHEVRON, false, () -> launchOwnedExternal(new Intent(this, WallpaperSyncActivity.class)), previewCurrent);
+        previewCurrent.run();
     }
 
     private void buildNotificationsScreen() {
@@ -1601,7 +1679,7 @@ public final class LauncherSettingsActivity extends Activity {
                 () -> pushScreen(SCR_EDIT_QS_CONTROLS));
         addNavRow("rem_bluetooth", "Remotes & Accessories (Android)", null,
                 "Pair or configure Bluetooth remotes, controllers, and audio devices.",
-                () -> launchAndroidSettings(Settings.ACTION_BLUETOOTH_SETTINGS));
+                () -> launchAndroidSettings(SystemSettings.bluetoothIntent(this)));
     }
 
     private void buildAppsScreen() {
@@ -1651,7 +1729,7 @@ public final class LauncherSettingsActivity extends Activity {
         addInfoRow("net_status", "Connection Status", status);
         addNavRow("net_wifi_settings", "Wi-Fi & Internet (Android)", null,
                 "Open Android TV network and Wi-Fi connection settings.",
-                () -> launchAndroidSettings(Settings.ACTION_WIFI_SETTINGS));
+                () -> launchAndroidSettings(SystemSettings.wifiIntent(this)));
         addNavRow("net_vpn", "VPN Settings (Android)",
                 config.vpnApp.isEmpty() ? null : config.vpnApp,
                 "Open configured VPN app or Android VPN settings.", () -> {
@@ -1662,7 +1740,7 @@ public final class LauncherSettingsActivity extends Activity {
                             return;
                         }
                     }
-                    launchAndroidSettings("android.settings.VPN_SETTINGS");
+                    launchAndroidSettings(SystemSettings.vpnIntent(this));
                 });
         addNavRow("net_appearance", "Top Bar Network Options", null,
                 "Control Home top-bar network pill and status color warnings.",
@@ -1707,12 +1785,20 @@ public final class LauncherSettingsActivity extends Activity {
 
         addActionRow("tb_export", getString(R.string.backup_export), null,
                 "Save settings, layout, hidden apps, and button mappings to JSON.", () -> {
-                    SettingsBackup.Summary res = SettingsBackup.exportToDisk(this);
-                    if (res.ok) {
-                        Toast.makeText(this, getString(R.string.backup_saved, res.settingCount, res.orderCount), Toast.LENGTH_LONG).show();
-                    } else {
-                        Toast.makeText(this, getString(R.string.backup_failed, res.error), Toast.LENGTH_LONG).show();
-                    }
+                    if (backupBusy) return;
+                    backupBusy = true;
+                    LauncherExecutors.io().execute(() -> {
+                        SettingsBackup.Summary res = SettingsBackup.exportToDisk(this);
+                        LauncherExecutors.main().post(() -> {
+                            backupBusy = false;
+                            if (isFinishing() || isDestroyed()) return;
+                            if (res.ok) {
+                                Toast.makeText(this, getString(R.string.backup_saved, res.settingCount, res.orderCount), Toast.LENGTH_LONG).show();
+                            } else {
+                                Toast.makeText(this, getString(R.string.backup_failed, res.error), Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    });
                 });
 
         addActionRow("tb_restore", getString(R.string.backup_restore), null,
@@ -1720,13 +1806,23 @@ public final class LauncherSettingsActivity extends Activity {
                     AppleTvUi.showConfirmDialog(this, getString(R.string.backup_restore),
                             getString(R.string.backup_summary), getString(R.string.backup_restore),
                             config.reduceTransparency, animateTransitions, config.reducedMotion, () -> {
-                                SettingsBackup.Summary res = SettingsBackup.restoreFromDisk(this);
-                                if (res.ok) {
-                                    Toast.makeText(this, getString(R.string.backup_restored, res.settingCount, res.orderCount), Toast.LENGTH_LONG).show();
-                                    markChangedAndRefresh();
-                                } else {
-                                    Toast.makeText(this, getString(R.string.backup_failed, res.error), Toast.LENGTH_LONG).show();
-                                }
+                                if (backupBusy) return;
+                                backupBusy = true;
+                                LauncherExecutors.io().execute(() -> {
+                                    SettingsBackup.Summary res = SettingsBackup.restoreFromDisk(this);
+                                    LauncherExecutors.main().post(() -> {
+                                        backupBusy = false;
+                                        if (isFinishing() || isDestroyed()) return;
+                                        if (res.ok) {
+                                            Toast.makeText(this, getString(R.string.backup_restored, res.settingCount, res.orderCount), Toast.LENGTH_LONG).show();
+                                            markChangedAndSyncHelpers();
+                                            renderCurrentScreen(currentFocusedKey(), settingsScroll != null ? settingsScroll.getScrollY() : 0);
+                                            scheduleAppearanceBoundary();
+                                        } else {
+                                            Toast.makeText(this, getString(R.string.backup_failed, res.error), Toast.LENGTH_LONG).show();
+                                        }
+                                    });
+                                });
                             });
                 });
 
@@ -1739,10 +1835,14 @@ public final class LauncherSettingsActivity extends Activity {
                                 long rev = choices.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
                                 ed.putLong(Config.SETTINGS_REVISION_KEY, rev).apply();
                                 Config.invalidateCache();
+                                WallpaperCache.clear();
                                 UiFeedback.refresh(this);
+                                HomeKeyService.reloadConfigFromHost();
+                                InputKeyService.reloadConfigFromHost();
                                 Toast.makeText(this, getString(R.string.set_reset_theme_defaults), Toast.LENGTH_SHORT).show();
                                 anyChange = true;
-                                renderCurrentScreen("tb_reset_theme", settingsScroll.getScrollY());
+                                renderCurrentScreen("tb_reset_theme", settingsScroll != null ? settingsScroll.getScrollY() : 0);
+                                scheduleAppearanceBoundary();
                             });
                 });
     }
@@ -2033,6 +2133,7 @@ public final class LauncherSettingsActivity extends Activity {
 
     private void addSectionHeader(String label) {
         TextView tv = new TextView(this);
+        tv.setTag("section_header");
         tv.setText(label.toUpperCase(Locale.getDefault()));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         tv.setTypeface(AppleTvUi.sansMedium());
@@ -2222,6 +2323,7 @@ public final class LauncherSettingsActivity extends Activity {
         TextView valueView = null;
         if (value != null && !value.isEmpty()) {
             valueView = makeValueView(value);
+            valueView.setTag("nav_value");
             row.addView(valueView);
         }
 
@@ -2353,6 +2455,14 @@ public final class LauncherSettingsActivity extends Activity {
     /** Updates row/backdrop visuals in-place (e.g. Appearance/Reduce Transparency) without rebuilding views or moving focus. */
     private void refreshSurfacePaletteInPlace() {
         applyRootBackdrop();
+        if (settingsRows != null) {
+            for (int i = 0; i < settingsRows.getChildCount(); i++) {
+                View child = settingsRows.getChildAt(i);
+                if ("section_header".equals(child.getTag()) && child instanceof TextView) {
+                    ((TextView) child).setTextColor(palette.textMuted);
+                }
+            }
+        }
         for (View row : renderedRows) {
             if (row instanceof NativeBlueSliderView) {
                 ((NativeBlueSliderView) row).setPalette(palette);
@@ -2401,6 +2511,37 @@ public final class LauncherSettingsActivity extends Activity {
         }
     }
 
+    private void updateInlineRowValue(String key, String text) {
+        View row = findRowByKey(key);
+        if (row == null) return;
+        View val = row.findViewWithTag("inline_value");
+        if (val instanceof TextView) {
+            ((TextView) val).setText(text);
+        }
+    }
+
+    private void updateRowValue(String key, String text) {
+        View row = findRowByKey(key);
+        if (row == null) return;
+        View val = row.findViewWithTag("nav_value");
+        if (val instanceof TextView) {
+            ((TextView) val).setText(text);
+        }
+    }
+
+    private void setSwitchRowState(String key, boolean on) {
+        View row = findRowByKey(key);
+        if (row == null) return;
+        Object st = row.getTag(R.id.settingsRows);
+        if (st instanceof boolean[]) {
+            ((boolean[]) st)[0] = on;
+        }
+        View ind = row.findViewWithTag("switch_indicator");
+        if (ind != null) {
+            AppleTvUi.updateSwitchWidget(ind, palette, on, config != null && config.animations && !config.reducedMotion);
+        }
+    }
+
     private void markChangedAndRefresh() {
         String key = currentFocusedKey();
         int sy = settingsScroll != null ? settingsScroll.getScrollY() : 0;
@@ -2423,13 +2564,21 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private void launchAndroidSettings(String action) {
-        captureCurrentFocusToTop();
-        pendingFocusKey = currentFocusedKey();
-        pendingScrollY = settingsScroll != null ? settingsScroll.getScrollY() : 0;
         Intent intent = SystemSettings.intent(this, action);
         if (intent == null) {
             intent = new Intent(action);
         }
+        launchAndroidSettings(intent);
+    }
+
+    private void launchAndroidSettings(Intent intent) {
+        if (intent == null) {
+            Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        captureCurrentFocusToTop();
+        pendingFocusKey = currentFocusedKey();
+        pendingScrollY = settingsScroll != null ? settingsScroll.getScrollY() : 0;
         try {
             boolean sysAnim = Motion.animatorsEnabled();
             if (animateTransitions && sysAnim) {
@@ -2442,6 +2591,8 @@ public final class LauncherSettingsActivity extends Activity {
                 startActivity(intent);
             }
         } catch (ActivityNotFoundException | SecurityException e) {
+            pendingFocusKey = null;
+            pendingScrollY = -1;
             Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
         }
     }
@@ -2461,21 +2612,58 @@ public final class LauncherSettingsActivity extends Activity {
                 Motion.applyEnterTransition(this, animateTransitions);
             }
         } catch (ActivityNotFoundException | SecurityException e) {
+            pendingFocusKey = null;
+            pendingScrollY = -1;
             Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
         }
     }
 
+    private Intent resolveNonStubImagePicker() {
+        PackageManager pm = getPackageManager();
+        Intent[] candidates = new Intent[]{
+                new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("image/*"),
+                new Intent(Intent.ACTION_GET_CONTENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("image/*"),
+                new Intent("android.provider.action.PICK_IMAGES")
+                        .setType("image/*")
+        };
+        for (Intent candidate : candidates) {
+            ResolveInfo ri = pm.resolveActivity(candidate, 0);
+            if (ri != null && ri.activityInfo != null && !isStubPicker(ri)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isStubPicker(ResolveInfo ri) {
+        String pkg = ri.activityInfo.packageName;
+        String cls = ri.activityInfo.name;
+        return "com.android.tv.frameworkpackagestubs".equals(pkg)
+                || "com.android.cts.priv.ctsshim".equals(pkg)
+                || (cls != null && cls.contains("DocumentsStub"));
+    }
+
     private void launchDocumentImagePicker(int requestCode) {
+        Intent picker = resolveNonStubImagePicker();
+        if (picker == null) {
+            pendingFocusKey = null;
+            pendingScrollY = -1;
+            Toast.makeText(this, R.string.wallpaper_picker_unavailable, Toast.LENGTH_LONG).show();
+            return;
+        }
         captureCurrentFocusToTop();
         pendingFocusKey = currentFocusedKey();
         pendingScrollY = settingsScroll != null ? settingsScroll.getScrollY() : 0;
-        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("image/*");
         try {
-            startActivityForResult(i, requestCode);
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
+            startActivityForResult(picker, requestCode);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            pendingFocusKey = null;
+            pendingScrollY = -1;
+            Toast.makeText(this, R.string.wallpaper_picker_unavailable, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -2491,52 +2679,100 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private void copyPickedWallpaper(Uri uri, String prefKey, String fileName, boolean isScreensaver) {
-        File dir = Config.dir(this);
-        File targetDir = dir != null && (dir.isDirectory() || dir.mkdirs()) ? dir : getFilesDir();
-        File dst = new File(targetDir, fileName);
-        File tmp = new File(targetDir, fileName + ".tmp");
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            if (in == null) {
-                Toast.makeText(this, R.string.wallpaper_open_error, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            byte[] buf = new byte[16384];
-            int total = 0, read;
-            try (FileOutputStream out = new FileOutputStream(tmp)) {
-                while ((read = in.read(buf)) > 0) {
-                    total += read;
-                    if (total > MAX_WALLPAPER_BYTES) {
-                        tmp.delete();
-                        Toast.makeText(this, R.string.wallpaper_size_limit, Toast.LENGTH_SHORT).show();
-                        return;
+        pendingFocusKey = null;
+        pendingScrollY = -1;
+        LauncherExecutors.io().execute(() -> {
+            File dir = Config.dir(this);
+            File targetDir = dir != null && (dir.isDirectory() || dir.mkdirs()) ? dir : getFilesDir();
+            if (targetDir == null) {
+                LauncherExecutors.main().post(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(this, R.string.wallpaper_finalize_error, Toast.LENGTH_SHORT).show();
                     }
-                    out.write(buf, 0, read);
+                });
+                return;
+            }
+            if (!targetDir.isDirectory()) targetDir.mkdirs();
+            File dst = new File(targetDir, fileName);
+            File tmp = new File(targetDir, fileName + ".tmp");
+            int errResId = 0;
+            String errMsg = null;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) {
+                    errResId = R.string.wallpaper_open_error;
+                } else {
+                    byte[] buf = new byte[16384];
+                    int total = 0, read;
+                    try (FileOutputStream out = new FileOutputStream(tmp)) {
+                        while ((read = in.read(buf)) > 0) {
+                            total += read;
+                            if (total > MAX_WALLPAPER_BYTES) {
+                                tmp.delete();
+                                errResId = R.string.wallpaper_size_limit;
+                                break;
+                            }
+                            out.write(buf, 0, read);
+                        }
+                    }
+                    if (errResId == 0) {
+                        BitmapFactory.Options bounds = new BitmapFactory.Options();
+                        bounds.inJustDecodeBounds = true;
+                        BitmapFactory.decodeFile(tmp.getPath(), bounds);
+                        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                        int sample = WallpaperSize.sampleSize(bounds.outWidth, bounds.outHeight, dm.widthPixels, dm.heightPixels);
+                        if (bounds.outWidth <= 0 || bounds.outHeight <= 0
+                                || !WallpaperSize.accepted(bounds.outWidth / sample, bounds.outHeight / sample)) {
+                            tmp.delete();
+                            errResId = R.string.wallpaper_invalid_image;
+                        }
+                    }
+                    if (errResId == 0) {
+                        synchronized (WallpaperSyncService.FILE_LOCK) {
+                            boolean moved = tmp.renameTo(dst);
+                            if (!moved && dst.exists() && dst.delete()) {
+                                moved = tmp.renameTo(dst);
+                            }
+                            if (!moved) {
+                                tmp.delete();
+                                errResId = R.string.wallpaper_finalize_error;
+                            } else {
+                                WallpaperSyncService.removeAlternateCustomFile(this, isScreensaver, dst);
+                            }
+                        }
+                    }
                 }
+            } catch (Exception e) {
+                if (tmp.exists()) tmp.delete();
+                errMsg = e.getMessage();
             }
-            if (dst.exists() && !dst.delete()) {
-                tmp.delete();
-                Toast.makeText(this, R.string.wallpaper_replace_error, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            if (!tmp.renameTo(dst)) {
-                tmp.delete();
-                Toast.makeText(this, R.string.wallpaper_finalize_error, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            SharedPreferences.Editor ed = choices.edit();
-            if (isScreensaver) {
-                ed.putString(prefKey, dst.getAbsolutePath())
-                        .putString(Config.SCREENSAVER_BG_KEY, "wallpaper");
-            } else {
-                ed.putString(prefKey, dst.getAbsolutePath());
-            }
-            ed.apply();
-            Toast.makeText(this, R.string.wallpaper_applied, Toast.LENGTH_SHORT).show();
-            markChangedAndRefresh();
-        } catch (Exception e) {
-            tmp.delete();
-            Toast.makeText(this, getString(R.string.wallpaper_error, e.getMessage()), Toast.LENGTH_SHORT).show();
-        }
+            final int finalErrRes = errResId;
+            final String finalErrMsg = errMsg;
+            LauncherExecutors.main().post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (finalErrRes != 0) {
+                    Toast.makeText(this, finalErrRes, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (finalErrMsg != null) {
+                    Toast.makeText(this, getString(R.string.wallpaper_error, finalErrMsg), Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                SharedPreferences.Editor ed = choices.edit();
+                if (isScreensaver) {
+                    ed.putString(prefKey, dst.getAbsolutePath())
+                            .putString(Config.SCREENSAVER_BG_KEY, "wallpaper");
+                } else {
+                    ed.putString(prefKey, dst.getAbsolutePath())
+                            .remove(PREV_WALLPAPER_KEY);
+                }
+                ed.apply();
+                markChanged();
+                WallpaperSyncService.notifyLauncher(this);
+                Toast.makeText(this, R.string.wallpaper_applied, Toast.LENGTH_SHORT).show();
+                String targetKey = isScreensaver ? "sswp_custom" : "wp_custom_saved";
+                renderCurrentScreen(targetKey, settingsScroll != null ? settingsScroll.getScrollY() : 0);
+            });
+        });
     }
 
     private void updatePreview(File file, String caption) {
@@ -2659,11 +2895,23 @@ public final class LauncherSettingsActivity extends Activity {
         return !"none".equals(c) && (config.wallpaperEnabled || (c != null && !c.isEmpty()));
     }
 
+    private boolean isSelectableWallpaperChoice(String c, File dir) {
+        if (c == null || c.isEmpty() || "none".equals(c)) return false;
+        if (c.contains("/") || c.contains("\\")) return new File(c).isFile();
+        if (dir == null) return false;
+        File single = new File(dir, Config.WALLPAPER_NAME);
+        if ((c.equals(single.getName()) || c.equals(single.getAbsolutePath())) && single.isFile()) return true;
+        return WallpaperRotation.find(WallpaperRotation.images(new File(dir, "wallpapers")), c) != null;
+    }
+
     private String currentWallpaperLabel() {
         String c = choices.getString(Config.WALLPAPER_CHOICE_KEY, null);
         if ("none".equals(c)) return getString(R.string.opt_off);
         if (c == null) return config.wallpaperEnabled ? getString(R.string.wallpaper_theme_default) : getString(R.string.opt_off);
-        if (c.contains("/") || "home_wallpaper.jpg".equals(c) || "custom_wallpaper.jpg".equals(c)) {
+        if (c.contains("/") || c.contains("\\") || "home_wallpaper.jpg".equals(c) || "custom_wallpaper.jpg".equals(c)) {
+            if ((c.contains("/") || c.contains("\\")) && !new File(c).isFile()) {
+                return config.wallpaperEnabled ? getString(R.string.wallpaper_theme_default) : getString(R.string.opt_off);
+            }
             return getString(R.string.sync_custom);
         }
         return c;
@@ -2730,6 +2978,23 @@ public final class LauncherSettingsActivity extends Activity {
         }
     }
 
+    private File findCustomScreensaverFile() {
+        String saved = choices.getString(Config.SCREENSAVER_WALLPAPER_KEY, null);
+        if (saved != null && !saved.isEmpty()) {
+            File direct = new File(saved);
+            if (direct.isFile() && direct.length() > 0) return direct;
+        }
+        File dir = Config.dir(this);
+        for (File root : new File[]{dir, getFilesDir()}) {
+            if (root == null) continue;
+            for (String name : new String[]{"screensaver_wallpaper.jpg", "custom_screensaver_wallpaper.jpg"}) {
+                File f = new File(root, name);
+                if (f.isFile() && f.length() > 0) return f;
+            }
+        }
+        return null;
+    }
+
     private File findCustomWallpaperFile() {
         String saved = choices.getString(Config.WALLPAPER_CHOICE_KEY, null);
         if (saved != null && !saved.isEmpty() && !"none".equals(saved)) {
@@ -2763,12 +3028,22 @@ public final class LauncherSettingsActivity extends Activity {
                 new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         }) {
             for (ResolveInfo ri : pm.queryIntentActivities(query, 0)) {
+                if (ri == null || ri.activityInfo == null) continue;
                 String pkg = ri.activityInfo.packageName;
-                if (!pkg.equals(getPackageName()) && seen.add(pkg)) out.add(ri);
+                if (pkg != null && !pkg.equals(getPackageName()) && seen.add(pkg)) out.add(ri);
             }
         }
-        Collections.sort(out, (a, b) -> a.loadLabel(pm).toString().compareToIgnoreCase(b.loadLabel(pm).toString()));
+        Collections.sort(out, (a, b) -> safeLoadLabel(pm, a).compareToIgnoreCase(safeLoadLabel(pm, b)));
         return out;
+    }
+
+    private static String safeLoadLabel(PackageManager pm, ResolveInfo ri) {
+        String pkg = ri.activityInfo != null ? ri.activityInfo.packageName : "";
+        try {
+            return String.valueOf(ri.loadLabel(pm));
+        } catch (RuntimeException unavailable) {
+            return pkg != null ? pkg : "";
+        }
     }
 
     private String labelForQuickTile(String id) {

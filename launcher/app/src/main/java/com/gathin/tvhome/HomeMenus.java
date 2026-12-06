@@ -27,37 +27,65 @@ final class HomeMenus {
     private HomeMenus() {
     }
 
+    private static final class GlassPopup extends PopupWindow {
+        private final View panel;
+        private final MainActivity host;
+        private boolean dismissing;
+
+        GlassPopup(MainActivity host, View panel, int width) {
+            super(panel, width, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+            this.host = host;
+            this.panel = panel;
+        }
+
+        @Override
+        public void dismiss() {
+            if (dismissing || !isShowing() || !host.animations || !Motion.animatorsEnabled()) {
+                dismissImmediate();
+                return;
+            }
+            dismissing = true;
+            Motion.animatePopupClose(panel, true, host.reducedMotion, () -> {
+                dismissing = false;
+                if (isShowing()) {
+                    try {
+                        super.dismiss();
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+            });
+        }
+
+        void dismissImmediate() {
+            panel.animate().cancel();
+            dismissing = false;
+            if (isShowing()) {
+                try {
+                    super.dismiss();
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+    }
+
+    static void dismissImmediate(PopupWindow popup) {
+        if (popup == null) return;
+        if (popup instanceof GlassPopup) {
+            ((GlassPopup) popup).dismissImmediate();
+        } else if (popup.isShowing()) {
+            try {
+                popup.dismiss();
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+    }
+
     static PopupWindow glassPopup(MainActivity host, View panel, int width) {
+        if (host.openPopup != null) dismissImmediate(host.openPopup);
         TvOsTheme.Palette p = TvOsTheme.resolve(host, Config.load(host));
         panel.setBackground(AppleTvUi.popupPanelDrawable(host, p));
         panel.forceHasOverlappingRendering(false);
-        final boolean[] dismissing = {false};
-        final PopupWindow popup = new PopupWindow(panel, width, ViewGroup.LayoutParams.WRAP_CONTENT, true) {
-            @Override
-            public void dismiss() {
-                if (dismissing[0] || !isShowing() || !host.animations || !Motion.animatorsEnabled()) {
-                    panel.animate().cancel();
-                    dismissing[0] = false;
-                    if (isShowing()) {
-                        try {
-                            super.dismiss();
-                        } catch (IllegalArgumentException ignored) {
-                        }
-                    }
-                    return;
-                }
-                dismissing[0] = true;
-                Motion.animatePopupClose(panel, true, host.reducedMotion, () -> {
-                    dismissing[0] = false;
-                    if (isShowing()) {
-                        try {
-                            super.dismiss();
-                        } catch (IllegalArgumentException ignored) {
-                        }
-                    }
-                });
-            }
-        };
+        final PopupWindow popup = new GlassPopup(host, panel, width);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); // needed for Back to dismiss
         popup.setOutsideTouchable(true);
         popup.setAnimationStyle(0);
@@ -163,7 +191,7 @@ final class HomeMenus {
                 Motion.POPUP_ROW_FOCUS_SCALE, Motion.POPUP_ROW_FOCUS_MS, null);
         row.setOnClickListener(v -> {
             UiFeedback.playClick(v);
-            popup.dismiss();
+            dismissImmediate(popup);
             action.run();
         });
         rows.addView(row);
@@ -198,7 +226,7 @@ final class HomeMenus {
                 Motion.POPUP_ROW_FOCUS_SCALE, Motion.POPUP_ROW_FOCUS_MS, null);
         row.setOnClickListener(v -> {
             UiFeedback.playClick(v);
-            popup.dismiss();
+            dismissImmediate(popup);
             action.run();
         });
         // Contain focus strictly inside the menu AND ignore held OK release from opening long-press.
@@ -225,7 +253,7 @@ final class HomeMenus {
             Motion.animateButtonPressUp(v, animFocus, Motion.POPUP_ROW_FOCUS_SCALE);
             if (activate && !event.isCanceled()) {
                 UiFeedback.playClick(v);
-                popup.dismiss();
+                dismissImmediate(popup);
                 action.run();
             }
             return true;

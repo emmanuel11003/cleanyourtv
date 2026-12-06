@@ -60,9 +60,11 @@ public final class WallpaperSyncService extends Service {
             return START_NOT_STICKY;
         }
         // Satisfy Android 8+ startForegroundService() contract immediately before binding socket.
-        try {
-            startForeground(NOTIF_ID, buildNotification(getString(R.string.sync_running)));
-        } catch (Throwable ignored) {
+        if (!isRunning()) {
+            try {
+                startForeground(NOTIF_ID, buildNotification(getString(R.string.sync_running)));
+            } catch (Throwable ignored) {
+            }
         }
         startServer();
         if (!isRunning()) {
@@ -79,13 +81,14 @@ public final class WallpaperSyncService extends Service {
 
     @Override
     public void onDestroy() {
-        stopServer();
+        stopServerInternal(false);
         super.onDestroy();
     }
 
     synchronized void startServer() {
         if (server != null && server.isRunning()) return;
         lastError = null;
+        currentPin = loadOrCreatePin(this);
         WallpaperHttpServer s = new WallpaperHttpServer(new DirectHandler(), currentPin);
         try {
             int port = s.start(DEFAULT_PORT);
@@ -93,7 +96,14 @@ public final class WallpaperSyncService extends Service {
             activeInstance = this;
             String ip = NetworkAddress.localIpv4(this);
             String url = ip != null ? "http://" + ip + ":" + port : "port " + port;
-            startForeground(NOTIF_ID, buildNotification(url));
+            try {
+                startForeground(NOTIF_ID, buildNotification(url));
+            } catch (RuntimeException e) {
+                s.stop();
+                server = null;
+                if (activeInstance == this) activeInstance = null;
+                lastError = e.getMessage();
+            }
         } catch (IOException e) {
             lastError = e.getMessage();
             server = null;
@@ -103,12 +113,17 @@ public final class WallpaperSyncService extends Service {
     }
 
     synchronized void stopServer() {
+        stopServerInternal(true);
+    }
+
+    private synchronized void stopServerInternal(boolean stopService) {
         if (server != null) {
             server.stop();
             server = null;
         }
         if (activeInstance == this) activeInstance = null;
         stopForeground(STOP_FOREGROUND_REMOVE);
+        if (stopService) stopSelf();
         notifyUi();
     }
 
@@ -285,75 +300,120 @@ public final class WallpaperSyncService extends Service {
         };
     }
 
+    static final Object FILE_LOCK = new Object();
+
+    static void removeAlternateCustomFile(Context ctx, boolean isScreensaver, java.io.File keep) {
+        if (ctx == null) return;
+        String[] names = isScreensaver
+                ? new String[]{SCREENSAVER_FILE, "custom_screensaver_wallpaper.jpg"}
+                : new String[]{HOME_FILE, "custom_wallpaper.jpg"};
+        String keepPath = null;
+        if (keep != null) {
+            try {
+                keepPath = keep.getCanonicalPath();
+            } catch (java.io.IOException e) {
+                keepPath = keep.getAbsolutePath();
+            }
+        }
+        synchronized (FILE_LOCK) {
+            for (java.io.File root : new java.io.File[]{Config.dir(ctx), ctx.getFilesDir()}) {
+                if (root == null) continue;
+                for (String n : names) {
+                    java.io.File candidate = new java.io.File(root, n);
+                    if (!candidate.exists()) continue;
+                    String candPath;
+                    try {
+                        candPath = candidate.getCanonicalPath();
+                    } catch (java.io.IOException e) {
+                        candPath = candidate.getAbsolutePath();
+                    }
+                    if (keepPath != null && keepPath.equals(candPath)) continue;
+                    candidate.delete();
+                }
+            }
+        }
+    }
+
     static boolean directApply(Context ctx, String target, byte[] imageBytes) {
-        String name = fileNameFor(target);
-        if (ctx == null || name == null || imageBytes == null || imageBytes.length == 0 || imageBytes.length > MAX_BYTES) {
-            return false;
+        synchronized (FILE_LOCK) {
+            String name = fileNameFor(target);
+            if (ctx == null || name == null || imageBytes == null || imageBytes.length == 0 || imageBytes.length > MAX_BYTES) {
+                return false;
+            }
+            java.io.File dir = resolveStorageDir(ctx);
+            if (dir == null) return false;
+            java.io.File tmp = new java.io.File(dir, name + ".tmp");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                out.write(imageBytes);
+                out.flush();
+            } catch (java.io.IOException e) {
+                if (tmp.exists()) tmp.delete();
+                return false;
+            }
+            java.io.File dest = new java.io.File(dir, name);
+            android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(tmp.getPath(), bounds);
+            android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+            int sample = WallpaperSize.sampleSize(bounds.outWidth, bounds.outHeight, dm.widthPixels, dm.heightPixels);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0
+                    || !WallpaperSize.accepted(bounds.outWidth / sample, bounds.outHeight / sample)) {
+                tmp.delete();
+                return false;
+            }
+            boolean moved = tmp.renameTo(dest);
+            if (!moved && dest.exists() && dest.delete()) {
+                moved = tmp.renameTo(dest);
+            }
+            if (!moved) {
+                tmp.delete();
+                return false;
+            }
+            removeAlternateCustomFile(ctx, !TARGET_HOME.equals(target), dest);
+            android.content.SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
+            android.content.SharedPreferences.Editor ed = prefs.edit();
+            if (TARGET_HOME.equals(target)) {
+                ed.putString(Config.WALLPAPER_CHOICE_KEY, dest.getAbsolutePath())
+                        .remove("prev_wallpaper_choice");
+            } else {
+                ed.putString(Config.SCREENSAVER_WALLPAPER_KEY, dest.getAbsolutePath());
+                ed.putString(Config.SCREENSAVER_BG_KEY, "wallpaper");
+            }
+            long rev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
+            ed.putLong(Config.SETTINGS_REVISION_KEY, rev).apply();
+            Config.invalidateCache();
+            WallpaperCache.clear();
+            notifyLauncher(ctx);
+            return true;
         }
-        java.io.File dir = resolveStorageDir(ctx);
-        if (dir == null) return false;
-        java.io.File tmp = new java.io.File(dir, name + ".tmp");
-        try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
-            out.write(imageBytes);
-            out.flush();
-        } catch (java.io.IOException e) {
-            if (tmp.exists()) tmp.delete();
-            return false;
-        }
-        java.io.File dest = new java.io.File(dir, name);
-        android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        android.graphics.BitmapFactory.decodeFile(tmp.getPath(), bounds);
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            tmp.delete();
-            return false;
-        }
-        if (dest.exists() && !dest.delete()) {
-            tmp.delete();
-            return false;
-        }
-        if (!tmp.renameTo(dest)) {
-            tmp.delete();
-            return false;
-        }
-        android.content.SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
-        android.content.SharedPreferences.Editor ed = prefs.edit();
-        if (TARGET_HOME.equals(target)) {
-            ed.putString(Config.WALLPAPER_CHOICE_KEY, dest.getAbsolutePath());
-        } else {
-            ed.putString(Config.SCREENSAVER_WALLPAPER_KEY, dest.getAbsolutePath());
-            ed.putString(Config.SCREENSAVER_BG_KEY, "wallpaper");
-        }
-        long rev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
-        ed.putLong(Config.SETTINGS_REVISION_KEY, rev).apply();
-        Config.invalidateCache();
-        WallpaperCache.clear();
-        notifyLauncher(ctx);
-        return true;
     }
 
     static boolean directClear(Context ctx, String target) {
-        String name = fileNameFor(target);
-        java.io.File dir = ctx == null ? null : resolveStorageDir(ctx);
-        if (name == null || dir == null) return false;
-        java.io.File tmp = new java.io.File(dir, name + ".tmp");
-        java.io.File dest = new java.io.File(dir, name);
-        if (tmp.exists()) tmp.delete();
-        if (dest.exists()) dest.delete();
-        android.content.SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
-        android.content.SharedPreferences.Editor ed = prefs.edit();
-        if (TARGET_HOME.equals(target)) {
-            ed.remove(Config.WALLPAPER_CHOICE_KEY);
-        } else {
-            ed.remove(Config.SCREENSAVER_WALLPAPER_KEY);
-            ed.remove(Config.SCREENSAVER_BG_KEY);
+        synchronized (FILE_LOCK) {
+            String name = fileNameFor(target);
+            java.io.File dir = ctx == null ? null : resolveStorageDir(ctx);
+            if (name == null || dir == null) return false;
+            java.io.File tmp = new java.io.File(dir, name + ".tmp");
+            java.io.File dest = new java.io.File(dir, name);
+            if (tmp.exists()) tmp.delete();
+            if (dest.exists()) dest.delete();
+            removeAlternateCustomFile(ctx, !TARGET_HOME.equals(target), null);
+            android.content.SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
+            android.content.SharedPreferences.Editor ed = prefs.edit();
+            if (TARGET_HOME.equals(target)) {
+                ed.remove(Config.WALLPAPER_CHOICE_KEY);
+                ed.remove("prev_wallpaper_choice");
+            } else {
+                ed.remove(Config.SCREENSAVER_WALLPAPER_KEY);
+                ed.remove(Config.SCREENSAVER_BG_KEY);
+            }
+            long rev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
+            ed.putLong(Config.SETTINGS_REVISION_KEY, rev).apply();
+            Config.invalidateCache();
+            WallpaperCache.clear();
+            notifyLauncher(ctx);
+            return true;
         }
-        long rev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
-        ed.putLong(Config.SETTINGS_REVISION_KEY, rev).apply();
-        Config.invalidateCache();
-        WallpaperCache.clear();
-        notifyLauncher(ctx);
-        return true;
     }
 
     static void notifyLauncher(Context ctx) {

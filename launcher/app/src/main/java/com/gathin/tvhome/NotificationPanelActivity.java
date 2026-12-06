@@ -276,12 +276,17 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         card.setClickable(true);
         Motion.attachSmoothFocus(card, animateTransitions, 1.03f);
         card.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (ActivityNotFoundException | SecurityException ignored) {
+            Intent permIntent = SystemSettings.intent(this, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+            if (permIntent == null) {
+                permIntent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
             }
-            finish();
+            permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(permIntent);
+                finish();
+            } catch (ActivityNotFoundException | SecurityException ignored) {
+                android.widget.Toast.makeText(this, R.string.not_available, android.widget.Toast.LENGTH_SHORT).show();
+            }
         });
 
         ImageView bell = new ImageView(this);
@@ -612,7 +617,10 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
     }
 
     private void bindAppIconAsync(ImageView target, String pkg) {
+        target.setTag(pkg);
         if (pkg == null || pkg.isEmpty()) {
+            target.setImageTintList(AppleTvUi.tileIconColors(palette));
+            target.setImageTintMode(PorterDuff.Mode.SRC_IN);
             target.setImageResource(R.drawable.ic_notifications);
             return;
         }
@@ -622,9 +630,12 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         }
         if (cached != null) {
             Drawable.ConstantState cs = cached.getConstantState();
+            target.setImageTintList(null);
             target.setImageDrawable(cs != null ? cs.newDrawable(getResources()) : cached);
             return;
         }
+        target.setImageTintList(AppleTvUi.tileIconColors(palette));
+        target.setImageTintMode(PorterDuff.Mode.SRC_IN);
         target.setImageResource(R.drawable.ic_notifications);
         final PackageManager localPm = pm;
         LauncherExecutors.io().execute(() -> {
@@ -640,8 +651,10 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
                 }
                 final Drawable finalIcon = loaded;
                 LauncherExecutors.main().post(() -> {
-                    if (!isFinishing() && !isDestroyed() && target.isAttachedToWindow()) {
+                    if (!isFinishing() && !isDestroyed() && target.isAttachedToWindow()
+                            && pkg.equals(target.getTag())) {
                         Drawable.ConstantState cs = finalIcon.getConstantState();
+                        target.setImageTintList(null);
                         target.setImageDrawable(cs != null ? cs.newDrawable(getResources()) : finalIcon);
                     }
                 });
@@ -658,6 +671,7 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
 
     private void bindAppLabelAsync(TextView target, String pkg) {
         if (pkg == null || pkg.isEmpty()) return;
+        target.setTag(pkg);
         final PackageManager localPm = pm;
         LauncherExecutors.io().execute(() -> {
             CharSequence label = pkg;
@@ -675,7 +689,8 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
             final String text = label.toString().trim();
             if (!text.isEmpty()) {
                 LauncherExecutors.main().post(() -> {
-                    if (!isFinishing() && !isDestroyed() && target.isAttachedToWindow()) {
+                    if (!isFinishing() && !isDestroyed() && target.isAttachedToWindow()
+                            && pkg.equals(target.getTag())) {
                         target.setText(text);
                     }
                 });
@@ -689,8 +704,13 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
                 item.contentIntent.send();
                 finish();
                 return;
-            } catch (android.app.PendingIntent.CanceledException ignored) {
+            } catch (android.app.PendingIntent.CanceledException | RuntimeException ignored) {
             }
+        }
+        if (item.packageName == null || item.packageName.isEmpty()) {
+            finish();
+            Motion.applyNoneTransition(this);
+            return;
         }
         Intent launch = pm.getLeanbackLaunchIntentForPackage(item.packageName);
         if (launch == null) launch = pm.getLaunchIntentForPackage(item.packageName);

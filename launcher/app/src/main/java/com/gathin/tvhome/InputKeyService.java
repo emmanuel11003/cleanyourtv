@@ -67,6 +67,7 @@ public class InputKeyService extends AccessibilityService {
     }
 
     private void loadConfig() {
+        if (running != this) return;
         // From config.xml or a theme's config.json; theme.sh rebinds this service after a push.
         Config config = Config.load(this);
         // restore_key_services: note that this helper runs, so Home can put it back after a force stop.
@@ -74,6 +75,7 @@ public class InputKeyService extends AccessibilityService {
         if (repairRecord) ServiceRepair.connected(this, getClass());
         inputKeycodes = config.inputKeycodes;
         consumeVolumeKeys = config.consumeVolumeKeys;
+        if (!consumeVolumeKeys) VolumeKeys.stop();
         appKeys = RemoteKeys.parseAppKeys(config.appKeys);
         appScancodes = RemoteKeys.parseAppScancodes(config.appKeys);
         RemoteKeys.applyKeyFilter(this, config.keyFilter);
@@ -82,7 +84,11 @@ public class InputKeyService extends AccessibilityService {
         frontAppKeys = RemoteKeys.parseFrontAppKeys(config.appKeys);
         frontAppScancodes = RemoteKeys.parseFrontAppScancodes(config.appKeys);
         // gamepad_passthrough and volume_pauses_filter, off by default.
-        if (gamepads == null) gamepads = GamepadPassthrough.start(this, config);
+        if (gamepads != null) {
+            gamepads.stop();
+            gamepads = null;
+        }
+        gamepads = GamepadPassthrough.start(this, config);
     }
 
     private boolean isInputKey(int keyCode) {

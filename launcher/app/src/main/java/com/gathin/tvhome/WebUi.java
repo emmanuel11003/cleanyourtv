@@ -47,7 +47,7 @@ final class WebUi {
             + "<div class=\"card\"><label>LAYOUT &amp; SETTINGS BACKUP (JSON)</label>"
             + "<div class=\"row\"><button class=\"sec\" onclick=\"dlBak()\">Download Backup</button>"
             + "<button class=\"sec\" onclick=\"document.getElementById('bakFile').click()\">Restore Backup</button></div>"
-            + "<input id=\"bakFile\" type=\"file\" accept=\"application/json,.json\" style=\"display:none\" onchange=\"upBak(this.files[0])\">"
+            + "<input id=\"bakFile\" type=\"file\" accept=\"application/json,.json\" style=\"display:none\" onchange=\"upBak(this.files[0]);this.value=''\">"
             + "<div id=\"bmsg\" class=\"msg\"></div></div></div><script>"
             + "const pin=document.getElementById('pin'),file=document.getElementById('file'),drop=document.getElementById('drop'),prev=document.getElementById('prev'),msg=document.getElementById('msg'),bmsg=document.getElementById('bmsg');"
             + "pin.value=localStorage.getItem('tv_wp_pin')||'';pin.addEventListener('input',()=>localStorage.setItem('tv_wp_pin',pin.value.trim()));"

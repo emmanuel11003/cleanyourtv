@@ -65,6 +65,9 @@
     <string name="wallpaper_size_limit" translatable="false">Image exceeds 15 MB limit</string>
     <string name="wallpaper_replace_error" translatable="false">Cannot replace existing wallpaper</string>
     <string name="wallpaper_finalize_error" translatable="false">Cannot finalize wallpaper file</string>
+    <string name="wallpaper_invalid_image" translatable="false">Selected file is not a supported image or exceeds 4K size</string>
+    <string name="wallpaper_picker_unavailable" translatable="false">No image picker on this TV. Use Upload from phone instead.</string>
+    <string name="wallpaper_clear_custom" translatable="false">Remove custom image</string>
     <string name="screensaver_label" translatable="false">Screensaver</string>
     <string name="screensaver_state" translatable="false">Screensaver: %1$s</string>
     <string name="screensaver_style_calendar" translatable="false">Clock &amp; Month Calendar</string>
@@ -375,5 +378,7 @@
     <string name="tile_boost_short" translatable="false">Boost</string>
     <string name="qs_boost_free_fmt" translatable="false">%1$d MB</string>
     <string name="qs_sleep_min_fmt" translatable="false">%1$d min</string>
+    <string name="qs_unavailable" translatable="false">Unavailable</string>
+    <string name="qs_sleep_adjust_hint" translatable="false">Left / Right to adjust · OK or Back to close</string>
     <string name="about_theme_native_blue" translatable="false">Native Blue</string>
 </resources>

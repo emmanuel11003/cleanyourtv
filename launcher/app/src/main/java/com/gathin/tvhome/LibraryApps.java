@@ -78,6 +78,30 @@ final class LibraryApps {
         return true;
     }
 
+    static void replaceAll(Context context, Set<String> additions, Set<String> removed) {
+        writeSet(store(context, false), additions);
+        writeSet(store(context, true), removed);
+    }
+
+    private static void writeSet(AtomicFile file, Set<String> items) {
+        FileOutputStream output = null;
+        try {
+            Set<String> valid = new HashSet<>();
+            if (items != null) {
+                for (String pkg : items) {
+                    if (validPackage(pkg) && valid.size() < MAX_ADDED) valid.add(pkg);
+                }
+            }
+            byte[] bytes = encode(valid).getBytes(StandardCharsets.UTF_8);
+            output = file.startWrite();
+            output.write(bytes);
+            file.finishWrite(output);
+        } catch (IOException | RuntimeException e) {
+            if (output != null) file.failWrite(output);
+            Log.w("TvHome.Library", "Could not replace shortcut choices", e);
+        }
+    }
+
     private static boolean write(AtomicFile file, Set<String> saved, String pkg, boolean added) {
         FileOutputStream output = null;
         try {

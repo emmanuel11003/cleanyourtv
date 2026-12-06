@@ -43,16 +43,18 @@ final class RamManagerDialog {
         final boolean animations = cfg.animations;
         final boolean reducedMotion = cfg.reducedMotion;
         final boolean[] dismissing = {false};
+        final boolean[] skipAnim = {false};
         final int[] animToken = {0};
         final View[] animRefs = new View[2];
         final Dialog dialog = new Dialog(ctx, android.R.style.Theme_Black_NoTitleBar_Fullscreen) {
             @Override
             public void dismiss() {
-                if (dismissing[0] || !isShowing() || !animations || !Motion.animatorsEnabled() || animRefs[1] == null) {
+                if (skipAnim[0] || dismissing[0] || !isShowing() || !animations || !Motion.animatorsEnabled() || animRefs[1] == null) {
                     animToken[0]++;
                     if (animRefs[0] != null) animRefs[0].animate().cancel();
                     if (animRefs[1] != null) animRefs[1].animate().cancel();
                     dismissing[0] = false;
+                    skipAnim[0] = false;
                     if (isShowing()) {
                         try {
                             super.dismiss();
@@ -73,6 +75,11 @@ final class RamManagerDialog {
                 });
             }
         };
+        final Runnable dismissImmediate = () -> {
+            skipAnim[0] = true;
+            dismissing[0] = false;
+            dialog.dismiss();
+        };
         Window win = dialog.getWindow();
         if (win != null) {
             win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -85,6 +92,7 @@ final class RamManagerDialog {
         outer.setClipToPadding(false);
 
         View scrimBackdrop = new View(ctx);
+        scrimBackdrop.setFocusable(false);
         scrimBackdrop.setBackgroundColor(palette.scrimColor);
         scrimBackdrop.setOnClickListener(v -> dialog.dismiss());
         outer.addView(scrimBackdrop, new android.widget.FrameLayout.LayoutParams(
@@ -93,6 +101,7 @@ final class RamManagerDialog {
         LinearLayout card = new LinearLayout(ctx);
         animRefs[0] = scrimBackdrop;
         animRefs[1] = card;
+        card.setFocusable(false);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(d, 20), dp(d, 22), dp(d, 20), dp(d, 20));
         card.setClickable(true);
@@ -258,7 +267,7 @@ final class RamManagerDialog {
                 MemoryBooster.BoostResult res = MemoryBooster.boost(ctx);
                 LauncherExecutors.main().post(() -> {
                     busy[0] = false;
-                    if (!dialog.isShowing()) return;
+                    if (!hostAlive(ctx) || !dialog.isShowing()) return;
                     boostBtn.setText(R.string.ram_manager_boost_btn);
                     applySnapshot(d, palette, res.after, summary, pctBadge, barFill, barRest);
                     statusLine.setText(MemoryBooster.formatResultMessage(ctx, res));
@@ -273,8 +282,15 @@ final class RamManagerDialog {
             MemoryBooster.Snapshot snap = MemoryBooster.readSnapshot(ctx);
             List<MemoryBooster.RecentApp> apps = MemoryBooster.recentHeavyApps(ctx, 12);
             PackageManager pm = ctx.getPackageManager();
+            Drawable[] icons = new Drawable[apps.size()];
+            for (int i = 0; i < apps.size(); i++) {
+                try {
+                    icons[i] = pm.getApplicationIcon(apps.get(i).packageName);
+                } catch (Throwable ignored) {
+                }
+            }
             LauncherExecutors.main().post(() -> {
-                if (!dialog.isShowing()) return;
+                if (!hostAlive(ctx) || !dialog.isShowing()) return;
                 applySnapshot(d, palette, snap, summary, pctBadge, barFill, barRest);
                 listBox.removeAllViews();
                 if (apps.isEmpty()) {
@@ -286,8 +302,8 @@ final class RamManagerDialog {
                     listBox.addView(empty);
                 } else {
                     for (int i = 0; i < apps.size(); i++) {
-                        listBox.addView(buildAppRow(ctx, d, pm, apps.get(i), dialog,
-                                reduceTransparency, animations, reducedMotion, i == apps.size() - 1));
+                        listBox.addView(buildAppRow(ctx, d, palette, icons[i], apps.get(i),
+                                dismissImmediate, animations, reducedMotion, i == apps.size() - 1));
                     }
                 }
             });
@@ -315,9 +331,14 @@ final class RamManagerDialog {
         barRest.requestLayout();
     }
 
-    private static View buildAppRow(Context ctx, float d, PackageManager pm,
-                                    MemoryBooster.RecentApp app, Dialog dialog,
-                                    boolean reduceTransparency, boolean animations,
+    private static boolean hostAlive(Context ctx) {
+        return !(ctx instanceof android.app.Activity)
+                || (!((android.app.Activity) ctx).isFinishing() && !((android.app.Activity) ctx).isDestroyed());
+    }
+
+    private static View buildAppRow(Context ctx, float d, TvOsTheme.Palette palette,
+                                    Drawable preloadedIcon, MemoryBooster.RecentApp app,
+                                    Runnable dismissImmediate, boolean animations,
                                     boolean reducedMotion, boolean isLast) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -326,7 +347,6 @@ final class RamManagerDialog {
         row.setFocusable(true);
         row.setClickable(true);
         row.setDescendantFocusability(LinearLayout.FOCUS_BLOCK_DESCENDANTS);
-        TvOsTheme.Palette palette = TvOsTheme.resolve(ctx, Config.load(ctx));
         row.setBackground(AppleTvUi.rowDrawable(ctx, palette));
         AppleTvUi.attachRowFocus(row, animations, reducedMotion, null);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
@@ -336,10 +356,8 @@ final class RamManagerDialog {
 
         ImageView icon = new ImageView(ctx);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        try {
-            Drawable dr = pm.getApplicationIcon(app.packageName);
-            icon.setImageDrawable(dr);
-        } catch (Throwable ignored) {
+        if (preloadedIcon != null) {
+            icon.setImageDrawable(preloadedIcon);
         }
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(d, 28), dp(d, 28));
         ilp.setMarginEnd(dp(d, 12));
@@ -381,7 +399,7 @@ final class RamManagerDialog {
         row.setOnClickListener(v -> {
             Intent info = SystemSettings.appInfo(ctx, app.packageName);
             if (info != null) {
-                dialog.dismiss();
+                dismissImmediate.run();
                 try {
                     info.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     ctx.startActivity(info);

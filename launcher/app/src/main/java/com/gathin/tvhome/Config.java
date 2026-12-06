@@ -68,7 +68,7 @@ final class Config {
         return seen != current;
     }
     private static final String THEME_REVISION_NAME = "theme_revision";
-    private static final String THEME_SIGNATURE_KEY = "theme_signature";
+    static final String THEME_SIGNATURE_KEY = "theme_signature";
 
     final List<String> dockApps;
     /** Grid apps fill the dock slots dock_apps leaves free (config.xml, fill_dock); on by default, false leaves the slots empty. */
@@ -479,14 +479,18 @@ final class Config {
     private static String cachedKey;
     private static long cachedRev = Long.MIN_VALUE;
     private static String cachedLocaleKey;
+    private static boolean cachedMounted;
     private static long cachedAtNs;
+    private static long cacheGeneration;
 
     static void invalidateCache() {
         synchronized (CACHE_LOCK) {
+            cacheGeneration++;
             cachedConfig = null;
             cachedKey = null;
             cachedRev = Long.MIN_VALUE;
             cachedLocaleKey = null;
+            cachedMounted = false;
             cachedAtNs = 0L;
         }
     }
@@ -495,35 +499,46 @@ final class Config {
         if (ctx != null) {
             try {
                 SharedPreferences sp = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE);
-                long rev = sp.getLong(SETTINGS_REVISION_KEY, 0L);
+                long rev = prefLong(sp, SETTINGS_REVISION_KEY, 0L);
                 String localeKey = ctx.getResources().getConfiguration().getLocales().toLanguageTags();
                 long nowNs = System.nanoTime();
+                long gen;
                 synchronized (CACHE_LOCK) {
-                    if (cachedConfig != null && rev == cachedRev
+                    if (cachedConfig != null && cachedMounted && rev == cachedRev
                             && localeKey.equals(cachedLocaleKey)
                             && (nowNs - cachedAtNs) < FAST_CACHE_TTL_NS) {
                         return cachedConfig;
                     }
+                    gen = cacheGeneration;
                 }
                 File dir = dir(ctx);
                 File file = dir != null ? new File(dir, FILE_NAME) : null;
+                File wpFile = dir != null ? new File(dir, WALLPAPER_NAME) : null;
+                File revFile = dir != null ? new File(dir, THEME_REVISION_NAME) : null;
+                File wpDir = dir != null ? new File(dir, "wallpapers") : null;
+                long wpDirMod = (wpDir != null && wpDir.isDirectory()) ? wpDir.lastModified() : -1L;
                 boolean mounted = Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState());
-                String key = rev + "|" + mounted + "|" + fileStamp(file) + "|" + localeKey;
+                String key = rev + "|" + mounted + "|" + fileStamp(file) + "|" + fileStamp(wpFile)
+                        + "|" + fileStamp(revFile) + "|" + wpDirMod + "|" + localeKey;
                 synchronized (CACHE_LOCK) {
-                    if (cachedConfig != null && key.equals(cachedKey)) {
+                    if (cachedConfig != null && gen == cacheGeneration && key.equals(cachedKey)) {
                         cachedRev = rev;
                         cachedLocaleKey = localeKey;
+                        cachedMounted = mounted;
                         cachedAtNs = nowNs;
                         return cachedConfig;
                     }
                 }
                 Config loaded = loadUncached(ctx);
                 synchronized (CACHE_LOCK) {
-                    cachedConfig = loaded;
-                    cachedKey = key;
-                    cachedRev = rev;
-                    cachedLocaleKey = localeKey;
-                    cachedAtNs = System.nanoTime();
+                    if (gen == cacheGeneration) {
+                        cachedConfig = loaded;
+                        cachedKey = key;
+                        cachedRev = rev;
+                        cachedLocaleKey = localeKey;
+                        cachedMounted = mounted;
+                        cachedAtNs = System.nanoTime();
+                    }
                 }
                 return loaded;
             } catch (Throwable ignored) {
@@ -531,6 +546,39 @@ final class Config {
             }
         }
         return loadUncached(ctx);
+    }
+
+    private static boolean prefBool(SharedPreferences sp, String key, boolean def) {
+        try {
+            return sp.getBoolean(key, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    private static int prefInt(SharedPreferences sp, String key, int def) {
+        try {
+            return sp.getInt(key, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    private static long prefLong(SharedPreferences sp, String key, long def) {
+        try {
+            return sp.getLong(key, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    private static String prefStr(SharedPreferences sp, String key, String def) {
+        try {
+            String s = sp.getString(key, def);
+            return s != null ? s : def;
+        } catch (ClassCastException e) {
+            return def;
+        }
     }
 
     private static Config loadUncached(Context ctx) {
@@ -793,104 +841,104 @@ final class Config {
         SharedPreferences choices = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE);
         // Unmounted storage looks like a theme reset; compare only once the file is readable.
         if (mounted) syncThemeChoices(choices, dir, file);
-        String homeSizePreset = TvOsTheme.normalizeHomeSize(choices.getString(HOME_SIZE_KEY, ""));
+        String homeSizePreset = TvOsTheme.normalizeHomeSize(prefStr(choices, HOME_SIZE_KEY, ""));
         if (choices.contains("columns")) {
-            int chosenColumns = choices.getInt("columns", columns);
+            int chosenColumns = prefInt(choices, "columns", columns);
             if (chosenColumns >= 4 && chosenColumns <= 7) columns = chosenColumns;
         } else if (TvOsTheme.SIZE_DEFAULT.equals(homeSizePreset) || TvOsTheme.SIZE_LARGE.equals(homeSizePreset)) {
             columns = TvOsTheme.columnsForPreset(homeSizePreset, columns);
         }
         if (choices.contains(APPEARANCE_KEY)) {
-            appearance = TvOsTheme.normalizeAppearance(choices.getString(APPEARANCE_KEY, appearance));
+            appearance = TvOsTheme.normalizeAppearance(prefStr(choices, APPEARANCE_KEY, appearance));
         }
-        int chosenRows = choices.getInt(ROWS_BELOW_DOCK_KEY, rowsBelow);
+        int chosenRows = prefInt(choices, ROWS_BELOW_DOCK_KEY, rowsBelow);
         if (chosenRows >= 0 && chosenRows <= 3) rowsBelow = chosenRows;
-        animations = choices.getBoolean("animations", animations);
-        advancedEffects = choices.getBoolean("advanced_effects", advancedEffects);
-        if (choices.contains("show_stats")) showStats = choices.getBoolean("show_stats", showStats);
-        if (choices.contains("show_inputs_pill")) showInputsPill = choices.getBoolean("show_inputs_pill", showInputsPill);
-        if (choices.contains("show_network_pill")) showNetworkPill = choices.getBoolean("show_network_pill", showNetworkPill);
+        animations = prefBool(choices, "animations", animations);
+        advancedEffects = prefBool(choices, "advanced_effects", advancedEffects);
+        if (choices.contains("show_stats")) showStats = prefBool(choices, "show_stats", showStats);
+        if (choices.contains("show_inputs_pill")) showInputsPill = prefBool(choices, "show_inputs_pill", showInputsPill);
+        if (choices.contains("show_network_pill")) showNetworkPill = prefBool(choices, "show_network_pill", showNetworkPill);
         if (choices.contains("home_idle_clock_minutes")) {
-            idleClockMinutes = Math.max(0, Math.min(1440, choices.getInt("home_idle_clock_minutes", idleClockMinutes)));
+            idleClockMinutes = Math.max(0, Math.min(1440, prefInt(choices, "home_idle_clock_minutes", idleClockMinutes)));
         }
         if (choices.contains("screensaver_enabled")) {
-            boolean ssEnabled = choices.getBoolean("screensaver_enabled", true);
+            boolean ssEnabled = prefBool(choices, "screensaver_enabled", true);
             if (!ssEnabled) idleClockMinutes = 0;
             else if (idleClockMinutes == 0) idleClockMinutes = 5;
         }
-        reducedMotion = choices.getBoolean("reduced_motion", reducedMotion);
-        focusOvershoot = choices.getBoolean("focus_overshoot", focusOvershoot);
-        alwaysShowNames = choices.getBoolean("always_show_names", alwaysShowNames);
-        library = choices.getBoolean("app_library", library);
-        libraryButton = choices.getBoolean("library_button", libraryButton);
-        showLibraryPill = choices.getBoolean("show_library_pill", showLibraryPill);
-        libraryOkOpens = choices.getBoolean("library_ok_opens", libraryOkOpens);
-        librarySelection = choices.getBoolean("app_library_selection", librarySelection);
-        dockRow = choices.getBoolean("dock_row", dockRow);
-        dockTitle = choices.getBoolean("dock_title", dockTitle);
-        dockGlass = choices.getBoolean("dock_glass", dockGlass);
-        dockBand = choices.getBoolean("dock_band", dockBand);
-        dockEvenPadding = choices.getBoolean("dock_even_padding", dockEvenPadding);
-        singleRow = choices.getBoolean("single_row", singleRow);
-        fillDock = choices.getBoolean("fill_dock", fillDock);
-        fadeRows = choices.getBoolean("fade_rows", fadeRows);
-        topMenu = choices.getBoolean("top_menu", topMenu);
-        launcherSettingsButton = choices.getBoolean("launcher_settings_button", launcherSettingsButton);
-        reorderButton = choices.getBoolean("reorder_button", reorderButton);
-        iconOnlyButtons = choices.getBoolean("icon_only_buttons", iconOnlyButtons);
-        iconOnlyInputs = choices.getBoolean("icon_only_inputs", iconOnlyInputs);
-        iconOnlyVpn = choices.getBoolean("icon_only_vpn", iconOnlyVpn);
-        vpnPill = choices.getBoolean("vpn_pill", vpnPill);
-        tileMenu = choices.getBoolean("tile_menu", tileMenu);
-        uniformTiles = choices.getBoolean("uniform_tiles", uniformTiles);
-        moduleCards = choices.getBoolean("module_cards", moduleCards);
-        homeSettings = choices.getBoolean("show_home_settings_shortcut", homeSettings);
-        inputsConnectedOnly = choices.getBoolean("inputs_connected_only", inputsConnectedOnly);
-        inputsCecStateOnly = choices.getBoolean("inputs_cec_state_only", inputsCecStateOnly);
-        wifiStatusColor = choices.getBoolean("wifi_status_color", wifiStatusColor);
-        wifiStatusWarnings = choices.getBoolean("wifi_status_warnings", wifiStatusWarnings);
-        ambientGlow = choices.getBoolean("ambient_glow", ambientGlow);
-        appGlow = choices.getBoolean("app_glow", appGlow);
-        glowSnap = choices.getBoolean("glow_snap", glowSnap);
-        glowStyle = choices.getString("glow_style", glowStyle);
-        glassStyle = choices.getString("glass_style", glassStyle);
-        cinematic = choices.getBoolean("cinematic_home", cinematic);
-        cinematicDots = choices.getBoolean("cinematic_dots", cinematicDots);
-        cinematicWhiteFocus = choices.getBoolean("cinematic_white_focus", cinematicWhiteFocus);
+        reducedMotion = prefBool(choices, "reduced_motion", reducedMotion);
+        focusOvershoot = prefBool(choices, "focus_overshoot", focusOvershoot);
+        alwaysShowNames = prefBool(choices, "always_show_names", alwaysShowNames);
+        library = prefBool(choices, "app_library", library);
+        libraryButton = prefBool(choices, "library_button", libraryButton);
+        showLibraryPill = prefBool(choices, "show_library_pill", showLibraryPill);
+        libraryOkOpens = prefBool(choices, "library_ok_opens", libraryOkOpens);
+        librarySelection = prefBool(choices, "app_library_selection", librarySelection);
+        dockRow = prefBool(choices, "dock_row", dockRow);
+        dockTitle = prefBool(choices, "dock_title", dockTitle);
+        dockGlass = prefBool(choices, "dock_glass", dockGlass);
+        dockBand = prefBool(choices, "dock_band", dockBand);
+        dockEvenPadding = prefBool(choices, "dock_even_padding", dockEvenPadding);
+        singleRow = prefBool(choices, "single_row", singleRow);
+        fillDock = prefBool(choices, "fill_dock", fillDock);
+        fadeRows = prefBool(choices, "fade_rows", fadeRows);
+        topMenu = prefBool(choices, "top_menu", topMenu);
+        launcherSettingsButton = prefBool(choices, "launcher_settings_button", launcherSettingsButton);
+        reorderButton = prefBool(choices, "reorder_button", reorderButton);
+        iconOnlyButtons = prefBool(choices, "icon_only_buttons", iconOnlyButtons);
+        iconOnlyInputs = prefBool(choices, "icon_only_inputs", iconOnlyInputs);
+        iconOnlyVpn = prefBool(choices, "icon_only_vpn", iconOnlyVpn);
+        vpnPill = prefBool(choices, "vpn_pill", vpnPill);
+        tileMenu = prefBool(choices, "tile_menu", tileMenu);
+        uniformTiles = prefBool(choices, "uniform_tiles", uniformTiles);
+        moduleCards = prefBool(choices, "module_cards", moduleCards);
+        homeSettings = prefBool(choices, "show_home_settings_shortcut", homeSettings);
+        inputsConnectedOnly = prefBool(choices, "inputs_connected_only", inputsConnectedOnly);
+        inputsCecStateOnly = prefBool(choices, "inputs_cec_state_only", inputsCecStateOnly);
+        wifiStatusColor = prefBool(choices, "wifi_status_color", wifiStatusColor);
+        wifiStatusWarnings = prefBool(choices, "wifi_status_warnings", wifiStatusWarnings);
+        ambientGlow = prefBool(choices, "ambient_glow", ambientGlow);
+        appGlow = prefBool(choices, "app_glow", appGlow);
+        glowSnap = prefBool(choices, "glow_snap", glowSnap);
+        glowStyle = prefStr(choices, "glow_style", glowStyle);
+        glassStyle = prefStr(choices, "glass_style", glassStyle);
+        cinematic = prefBool(choices, "cinematic_home", cinematic);
+        cinematicDots = prefBool(choices, "cinematic_dots", cinematicDots);
+        cinematicWhiteFocus = prefBool(choices, "cinematic_white_focus", cinematicWhiteFocus);
         if (choices.contains("cinematic_art")) {
-            cinematicArt = Math.max(0, Math.min(100, choices.getInt("cinematic_art", cinematicArt)));
+            cinematicArt = Math.max(0, Math.min(100, prefInt(choices, "cinematic_art", cinematicArt)));
         }
         if (choices.contains("cinematic_scrim")) {
-            cinematicScrim = Math.max(0, Math.min(100, choices.getInt("cinematic_scrim", cinematicScrim)));
+            cinematicScrim = Math.max(0, Math.min(100, prefInt(choices, "cinematic_scrim", cinematicScrim)));
         }
         if (choices.contains("sky_intensity")) {
-            skyIntensity = Math.max(0, Math.min(100, choices.getInt("sky_intensity", skyIntensity)));
+            skyIntensity = Math.max(0, Math.min(100, prefInt(choices, "sky_intensity", skyIntensity)));
         }
         if (choices.contains("clock_wallpaper_dim")) {
-            clockWallpaperDim = Math.max(0, Math.min(90, choices.getInt("clock_wallpaper_dim", clockWallpaperDim)));
+            clockWallpaperDim = Math.max(0, Math.min(90, prefInt(choices, "clock_wallpaper_dim", clockWallpaperDim)));
         }
-        clockGlow = choices.getBoolean("clock_glow", clockGlow);
-        backOpensClock = choices.getBoolean("back_opens_clock", backOpensClock);
-        showGreeting = choices.getBoolean("show_greeting", showGreeting);
-        dateBelowClock = choices.getBoolean("date_below_clock", dateBelowClock);
-        headerWhite = choices.getBoolean("header_white", headerWhite);
-        wallpaperTrueColor = choices.getBoolean("wallpaper_true_color", wallpaperTrueColor);
-        wallpaperCaptions = choices.getBoolean("wallpaper_captions", wallpaperCaptions);
+        clockGlow = prefBool(choices, "clock_glow", clockGlow);
+        backOpensClock = prefBool(choices, "back_opens_clock", backOpensClock);
+        showGreeting = prefBool(choices, "show_greeting", showGreeting);
+        dateBelowClock = prefBool(choices, "date_below_clock", dateBelowClock);
+        headerWhite = prefBool(choices, "header_white", headerWhite);
+        wallpaperTrueColor = prefBool(choices, "wallpaper_true_color", wallpaperTrueColor);
+        wallpaperCaptions = prefBool(choices, "wallpaper_captions", wallpaperCaptions);
         // Device compatibility overrides (System -> Advanced -> Device Compatibility)
-        keyFilter = choices.getBoolean("key_filter", keyFilter);
-        gamepadPassthrough = choices.getBoolean("gamepad_passthrough", gamepadPassthrough);
-        consumeVolumeKeys = choices.getBoolean("consume_volume_keys", consumeVolumeKeys);
-        volumePausesFilter = choices.getBoolean("volume_pauses_filter", volumePausesFilter);
-        homeIgnoreChannelKeys = choices.getBoolean("home_ignore_channel_keys", homeIgnoreChannelKeys);
-        restoreKeyServices = choices.getBoolean("restore_key_services", restoreKeyServices);
-        powerOnHome = choices.getBoolean("power_on_home", powerOnHome);
-        powerOnHomeAlways = choices.getBoolean("power_on_home_always", powerOnHomeAlways);
-        homeLongPressHome = choices.getBoolean("home_long_press_home", homeLongPressHome);
-        settingsKeyPanel = choices.getBoolean("settings_key_panel", settingsKeyPanel);
-        settingsKeyClearTask = choices.getBoolean("settings_key_clear_task", settingsKeyClearTask);
-        handleViewInputs = choices.getBoolean("handle_view_inputs", handleViewInputs);
+        keyFilter = prefBool(choices, "key_filter", keyFilter);
+        gamepadPassthrough = prefBool(choices, "gamepad_passthrough", gamepadPassthrough);
+        consumeVolumeKeys = prefBool(choices, "consume_volume_keys", consumeVolumeKeys);
+        volumePausesFilter = prefBool(choices, "volume_pauses_filter", volumePausesFilter);
+        homeIgnoreChannelKeys = prefBool(choices, "home_ignore_channel_keys", homeIgnoreChannelKeys);
+        restoreKeyServices = prefBool(choices, "restore_key_services", restoreKeyServices);
+        powerOnHome = prefBool(choices, "power_on_home", powerOnHome);
+        powerOnHomeAlways = prefBool(choices, "power_on_home_always", powerOnHomeAlways);
+        homeLongPressHome = prefBool(choices, "home_long_press_home", homeLongPressHome);
+        settingsKeyPanel = prefBool(choices, "settings_key_panel", settingsKeyPanel);
+        settingsKeyClearTask = prefBool(choices, "settings_key_clear_task", settingsKeyClearTask);
+        handleViewInputs = prefBool(choices, "handle_view_inputs", handleViewInputs);
         // Startup destination & independent Open on Wake
-        String startupDest = choices.getString(STARTUP_DEST_KEY, "");
+        String startupDest = prefStr(choices, STARTUP_DEST_KEY, "");
         if (STARTUP_HOME.equals(startupDest)) {
             bootToLiveTv = false;
         } else if (STARTUP_LIVE_TV.equals(startupDest)) {
@@ -899,20 +947,20 @@ final class Config {
             bootToLiveTv = false;
             openOnStartChoice = true;
         } else {
-            bootToLiveTv = choices.getBoolean("boot_to_live_tv", bootToLiveTv);
-            openOnStartChoice = choices.getBoolean("open_on_start_choice", openOnStartChoice);
+            bootToLiveTv = prefBool(choices, "boot_to_live_tv", bootToLiveTv);
+            openOnStartChoice = prefBool(choices, "open_on_start_choice", openOnStartChoice);
         }
-        openOnStartOnWake = choices.getBoolean("open_on_start_on_wake", openOnStartOnWake);
+        openOnStartOnWake = prefBool(choices, "open_on_start_on_wake", openOnStartOnWake);
         if (choices.contains("open_on_start_network_wait")) {
-            openOnStartNetworkWait = Math.max(0, Math.min(600, choices.getInt("open_on_start_network_wait", openOnStartNetworkWait)));
+            openOnStartNetworkWait = Math.max(0, Math.min(600, prefInt(choices, "open_on_start_network_wait", openOnStartNetworkWait)));
         }
-        if (openOnStartOnWake || !choices.getString(OpenOnStart.KEY, "").isEmpty()) {
+        if (openOnStartOnWake || (!STARTUP_HOME.equals(startupDest) && !prefStr(choices, OpenOnStart.KEY, "").isEmpty())) {
             openOnStartChoice = true;
         }
         // Accessibility & Now Playing independent switches (defaulting to current v8 behavior)
-        boolean reduceTransparency = choices.getBoolean(REDUCE_TRANSPARENCY_KEY, false);
-        boolean showNowPlayingHome = choices.getBoolean(SHOW_NOW_PLAYING_HOME_KEY, true);
-        boolean showNowPlayingQuickSettings = choices.getBoolean(SHOW_NOW_PLAYING_QS_KEY, true);
+        boolean reduceTransparency = prefBool(choices, REDUCE_TRANSPARENCY_KEY, false);
+        boolean showNowPlayingHome = prefBool(choices, SHOW_NOW_PLAYING_HOME_KEY, true);
+        boolean showNowPlayingQuickSettings = prefBool(choices, SHOW_NOW_PLAYING_QS_KEY, true);
         File wallpaper = dir != null ? new File(dir, WALLPAPER_NAME) : null;
         if (wallpaper != null && !(wallpaper.isFile() && wallpaper.length() > 0)) wallpaper = null;
         if (ctx != null) {
@@ -939,15 +987,15 @@ final class Config {
         int rotationMinutes = json == null ? 0 : integer(json, "wallpaper_rotation_minutes", 0, 0, 1440);
         int wallpaperDim = json == null ? 0 : integer(json, "wallpaper_dim", 0, 0, 90);
         if (choices.contains("wallpaper_dim")) {
-            wallpaperDim = Math.max(0, Math.min(90, choices.getInt("wallpaper_dim", wallpaperDim)));
+            wallpaperDim = Math.max(0, Math.min(90, prefInt(choices, "wallpaper_dim", wallpaperDim)));
         }
         int defaultDockOpacity = 30;
         try {
             defaultDockOpacity = res.getInteger(R.integer.dock_opacity);
         } catch (Exception ignored) {}
         int dockOpacity = json == null ? defaultDockOpacity : integer(json, "dock_opacity", defaultDockOpacity, 30, 100);
-        dockOpacity = chosenDockOpacity(choices.getInt(DOCK_OPACITY_KEY, -1), dockOpacity);
-        clockFormat = choices.getString(CLOCK_FORMAT_KEY, clockFormat);
+        dockOpacity = chosenDockOpacity(prefInt(choices, DOCK_OPACITY_KEY, -1), dockOpacity);
+        clockFormat = prefStr(choices, CLOCK_FORMAT_KEY, clockFormat);
         String wallpaperOrder = json == null ? WallpaperRotation.ORDER_SHUFFLE
                 : string(json, "wallpaper_order", WallpaperRotation.ORDER_SHUFFLE);
         // An unknown order must not silently change how an existing collection rotates.
@@ -959,7 +1007,7 @@ final class Config {
         if (wallpapers.isEmpty() && wallpaper != null) wallpapers.add(wallpaper);
         // An on-TV wallpaper pick overrides the theme: a filename from the wallpapers/
         // collection, or "none". Unset means the theme decides (off by default).
-        String wallpaperChoice = choices.getString(WALLPAPER_CHOICE_KEY, null);
+        String wallpaperChoice = prefStr(choices, WALLPAPER_CHOICE_KEY, null);
         List<File> chosen = WallpaperRotation.chosen(dir == null ? Collections.emptyList()
                 : WallpaperRotation.images(new File(dir, "wallpapers")), wallpaper, wallpaperChoice);
         if (chosen != null) {
@@ -1027,6 +1075,8 @@ final class Config {
             "screensaver_enabled", "show_stats", "show_inputs_pill",
             "show_network_pill", DOCK_OPACITY_KEY,
             CLOCK_FORMAT_KEY, OpenOnStart.KEY, STARTUP_DEST_KEY, "open_on_start_on_wake",
+            "boot_to_live_tv", "open_on_start_choice", "open_on_start_network_wait",
+            UiFeedback.KEY_UI_SOUNDS, "prev_wallpaper_choice",
             "app_library", "library_button", "show_library_pill", "library_ok_opens", "app_library_selection",
             "dock_row", "dock_title", "dock_glass", "dock_band", "dock_even_padding", "single_row", "fill_dock",
             "fade_rows", "ambient_glow", "app_glow", "glow_snap", "glow_style", "glass_style",
@@ -1069,6 +1119,16 @@ final class Config {
     /** The dock band opacity chosen in Launcher settings, or the theme's when none (or an out-of-range one) is saved. */
     static int chosenDockOpacity(int chosen, int theme) {
         return chosen >= 30 && chosen <= 100 ? chosen : theme;
+    }
+
+    /** Current mounted theme signature for restoring config.json without triggering a reset. */
+    static String currentThemeSignature(Context ctx) {
+        if (ctx == null || !Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) return null;
+        File dir = dir(ctx);
+        if (dir == null) return null;
+        File config = new File(dir, FILE_NAME);
+        File revision = new File(dir, THEME_REVISION_NAME);
+        return fileStamp(config) + ":" + revisionToken(revision);
     }
 
     private static String fileStamp(File file) {

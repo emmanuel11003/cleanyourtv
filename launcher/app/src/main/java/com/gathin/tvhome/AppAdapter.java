@@ -498,7 +498,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         });
         // Retain the optional Default-home tile until dependent tile-ordering work is merged.
         if (showHomeSettings
-                && pm.resolveActivity(new Intent(Settings.ACTION_HOME_SETTINGS), 0) != null) {
+                && !SystemSettings.isStub(pm.resolveActivity(new Intent(Settings.ACTION_HOME_SETTINGS), 0))) {
             fresh.add(new Entry(Entry.HOME_SETTINGS, ctx.getString(R.string.home_settings),
                     new ComponentName(ctx, HomeSettingsActivity.class), null,
                     ctx.getDrawable(R.drawable.ic_home_settings), null, 0));
@@ -1340,26 +1340,33 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         Rect saved = new Rect(d.getBounds());
         int n = 48;
         Bitmap bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
-        d.setBounds(0, 0, n, n);
-        d.draw(new Canvas(bmp));
-        d.setBounds(saved);
-        // Just inside a rounded square's corners; one side may go a step further in, past a corner badge.
-        // An icon padded on both sides is a small plate in the middle, which no fill would meet.
         int topRow = 7, bottomRow = n - 8;
-        int a = plateColor(bmp, topRow, n), b = plateColor(bmp, bottomRow, n);
-        if (a == 0) {
-            for (int r : new int[]{5, 6, 4, 10}) {
-                int c = plateColor(bmp, r, n);
-                if (c != 0) { a = c; topRow = r; break; }
+        int a, b;
+        try {
+            d.setBounds(0, 0, n, n);
+            d.draw(new Canvas(bmp));
+            // Just inside a rounded square's corners; one side may go a step further in, past a corner badge.
+            // An icon padded on both sides is a small plate in the middle, which no fill would meet.
+            a = plateColor(bmp, topRow, n);
+            b = plateColor(bmp, bottomRow, n);
+            if (a == 0) {
+                for (int r : new int[]{5, 6, 4, 10}) {
+                    int c = plateColor(bmp, r, n);
+                    if (c != 0) { a = c; topRow = r; break; }
+                }
             }
-        }
-        if (b == 0) {
-            for (int r : new int[]{n - 6, n - 7, n - 5, n - 11}) {
-                int c = plateColor(bmp, r, n);
-                if (c != 0) { b = c; bottomRow = r; break; }
+            if (b == 0) {
+                for (int r : new int[]{n - 6, n - 7, n - 5, n - 11}) {
+                    int c = plateColor(bmp, r, n);
+                    if (c != 0) { b = c; bottomRow = r; break; }
+                }
             }
+        } catch (RuntimeException e) {
+            return null;
+        } finally {
+            d.setBounds(saved);
+            bmp.recycle();
         }
-        bmp.recycle();
         if (a == 0 || b == 0) return null;
         // The sampled rows sit at these heights of the tile; extend the line through them to its edges. A row
         // taken further in sits on artwork-side plate, so its slope is less certain: cap how far it reaches.

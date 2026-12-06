@@ -22,8 +22,14 @@ public class HomeSettingsActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (state != null) { left = true; return; }
+        Intent home = new Intent(Settings.ACTION_HOME_SETTINGS);
+        if (SystemSettings.isStub(getPackageManager().resolveActivity(home, 0))) {
+            Toast.makeText(this, R.string.not_available, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         try {
-            startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+            startActivity(home);
             Toast.makeText(this, R.string.home_settings_help, Toast.LENGTH_LONG).show();
         } catch (ActivityNotFoundException | SecurityException unavailable) {
             Toast.makeText(this, R.string.not_available, Toast.LENGTH_LONG).show();

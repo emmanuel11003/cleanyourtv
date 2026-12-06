@@ -83,11 +83,16 @@ final class WallpaperCache {
         }
         List<File> available = cfg.wallpapers;
         if (available.isEmpty()) {
+            if ("none".equals(choices.getString(Config.WALLPAPER_CHOICE_KEY, null))) {
+                return null;
+            }
             available = new ArrayList<>();
             for (File root : new File[]{Config.dir(ctx), ctx.getFilesDir()}) {
                 if (root == null) continue;
+                File homeCustom = new File(root, "home_wallpaper.jpg");
+                if (homeCustom.isFile() && homeCustom.length() > 0) available.add(homeCustom);
                 File custom = new File(root, "custom_wallpaper.jpg");
-                if (custom.isFile() && custom.length() > 0) available.add(custom);
+                if (custom.isFile() && custom.length() > 0 && !available.contains(custom)) available.add(custom);
                 File single = new File(root, Config.WALLPAPER_NAME);
                 if (single.isFile() && single.length() > 0 && !available.contains(single)) available.add(single);
                 for (File img : WallpaperRotation.images(new File(root, "wallpapers"))) {
