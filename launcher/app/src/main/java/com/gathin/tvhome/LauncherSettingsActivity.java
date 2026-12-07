@@ -1480,7 +1480,7 @@ public final class LauncherSettingsActivity extends Activity {
 
     private void buildEditQsControlsScreen() {
         Set<String> hidden = QuickSettingsPrefs.loadHiddenTiles(this);
-        for (String tileId : QuickSettingsPrefs.ALL_TILES) {
+        for (String tileId : QuickSettingsPrefs.loadOrder(this)) {
             final String id = tileId;
             boolean vis = QuickSettingsPrefs.isTileVisible(hidden, id);
             addSwitchRow("qs_tile_" + id, labelForQuickTile(id), vis,
@@ -3056,6 +3056,8 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private String labelForQuickTile(String id) {
+        QuickToggle toggle = QuickToggle.find(id);
+        if (toggle != null) return getString(toggle.label);
         switch (id) {
             case QuickSettingsPrefs.TILE_SCREENSAVER: return getString(R.string.tile_screensaver);
             case QuickSettingsPrefs.TILE_INPUTS: return getString(R.string.tile_inputs);

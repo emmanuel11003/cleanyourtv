@@ -28,7 +28,58 @@ public class QuickSettingsGridTest {
     private static final int FOOTER = 400;
 
     @Test
-    public void allTilesVisibleIncompleteLastRowNavigation() {
+    public void rearrangeSkipsHiddenTilesAndKeepsNotificationStripFixed() {
+        List<String> order = QuickSettingsPrefs.decodeOrder("");
+        Set<String> hidden = new HashSet<>(Arrays.asList("inputs", "+show_stats"));
+        assertFalse(QuickSettingsGrid.move(order, hidden, "screensaver", -1));
+        assertFalse(QuickSettingsGrid.move(order, hidden, "inputs", 1));
+        assertFalse(QuickSettingsGrid.move(order, hidden, "notifications", -1));
+        assertFalse(QuickSettingsGrid.move(order, hidden, "show_stats", 1));
+        assertTrue(QuickSettingsGrid.move(order, hidden, "screensaver", 1));
+        assertEquals(Arrays.asList("display", "inputs", "screensaver"), order.subList(0, 3));
+        assertTrue(QuickSettingsGrid.move(order, hidden, "show_stats", -1));
+        List<String> restored = QuickSettingsPrefs.decodeOrder(String.join(",", order));
+        assertEquals(order, restored);
+        List<String> visible = QuickSettingsGrid.visibleTilesInDisplayOrder(hidden, restored);
+        assertEquals("display", visible.get(0));
+        assertEquals("notifications", visible.get(visible.size() - 1));
+        assertEquals("show_stats", visible.get(visible.size() - 3));
+        assertTrue(QuickSettingsGrid.move(restored, hidden, "screensaver", -1));
+        assertEquals("screensaver", restored.get(0));
+    }
+
+    @Test
+    public void savedOrderIgnoresStaleAndDuplicateIdsAndAddsMissingTiles() {
+        List<String> order = QuickSettingsPrefs.decodeOrder("wifi,obsolete,notifications,wifi,display");
+        assertEquals(Arrays.asList("wifi", "display"), order.subList(0, 2));
+        assertEquals(QuickSettingsPrefs.ALL_TILES.size(), order.size());
+        assertTrue(order.containsAll(QuickSettingsPrefs.ALL_TILES));
+        assertEquals("notifications", order.get(order.size() - 1));
+        assertEquals(QuickSettingsGrid.visibleTilesInDisplayOrder(Collections.emptySet()),
+                QuickSettingsGrid.visibleTilesInDisplayOrder(Collections.emptySet(), QuickSettingsPrefs.decodeOrder("")));
+    }
+
+    @Test
+    public void optionalSwitchesRoundTripWithoutChangingOldChoices() {
+        Set<String> choices = new HashSet<>(QuickSettingsPrefs.decodeSet("wifi,unknown"));
+        assertEquals(18, new HashSet<>(QuickSettingsPrefs.ALL_TILES).size());
+        for (QuickToggle toggle : QuickToggle.values()) {
+            assertFalse(QuickSettingsPrefs.isTileVisible(choices, toggle.key));
+            assertTrue(QuickSettingsPrefs.updateVisibility(choices, toggle.key, true));
+            assertFalse(QuickSettingsPrefs.updateVisibility(choices, toggle.key, true));
+        }
+        choices = QuickSettingsPrefs.decodeSet(QuickSettingsPrefs.encodeSet(choices));
+        assertEquals(16, QuickSettingsGrid.primaryTiles(choices).size());
+        assertFalse(QuickSettingsPrefs.isTileVisible(choices, QuickSettingsPrefs.TILE_WIFI));
+        for (QuickToggle toggle : QuickToggle.values()) {
+            assertTrue(QuickSettingsPrefs.isTileVisible(choices, toggle.key));
+            assertTrue(QuickSettingsPrefs.updateVisibility(choices, toggle.key, false));
+        }
+        assertEquals(QuickSettingsPrefs.decodeSet("wifi,unknown"), choices);
+    }
+
+    @Test
+    public void defaultTilesVisibleIncompleteLastRowNavigation() {
         Set<String> hidden = Collections.emptySet();
         List<String> primary = QuickSettingsGrid.primaryTiles(hidden);
         assertEquals(9, primary.size());
