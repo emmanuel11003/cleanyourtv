@@ -38,6 +38,10 @@
 ### 3. Performance, Batch I/O & Regression Coverage
 - Batched Quick Settings Wi-Fi, Bluetooth, and RAM badge queries into a single detached `LauncherExecutors.io()` job and main-thread post (`QuickSettingsActivity.refreshTileBadges`).
 - Eliminated duplicate tile drawable application during `QuickSettingsActivity.buildGridTile` for switch tiles, added `O(1)` lookup in `QuickToggle.find`, and fast-pathed empty saved order decoding via static `CANONICAL_ORDER`.
-- Expanded JVM unit test suites in [`QuickSettingsGridTest.java`](launcher/app/src/test/java/com/gathin/tvhome/QuickSettingsGridTest.java) and [`SecurityAndMigrationTest.java`](launcher/app/src/test/java/com/gathin/tvhome/SecurityAndMigrationTest.java) to **405** passing tests (`0` failures) plus **0** Android lint errors.
+- Expanded JVM unit test suites in [`QuickSettingsGridTest.java`](launcher/app/src/test/java/com/gathin/tvhome/QuickSettingsGridTest.java), [`VolumeKeysTest.java`](launcher/app/src/test/java/com/gathin/tvhome/VolumeKeysTest.java), and [`SecurityAndMigrationTest.java`](launcher/app/src/test/java/com/gathin/tvhome/SecurityAndMigrationTest.java) to **406** passing tests (`0` failures) plus **0** Android lint errors.
+
+### 4. Long-Press Volume Repeat (`VolumeKeys.java`, `HomeKeyService.java`, `InputKeyService.java`, `Config.java`)
+- Added opt-in **Long-Press Volume Repeat** (`volume_hold_repeat`, off by default in `config.xml`, exposed in **System → Advanced → Device Compatibility** and backed up via `Config.ON_TV_CHOICE_KEYS`).
+- Passes initial Volume Up/Down short taps and releases through cleanly (`+/-1`), while holding Volume Up continuously increases volume and holding Volume Down continuously decreases volume every `70 ms` after `350 ms` (deduplicated across both accessibility helpers) when volume key events reach accessibility services.
 
 See [PERF_REPORT_V8_4_1.md](PERF_REPORT_V8_4_1.md) for the measured before/after benchmark on the Haier MatrixTV DE.

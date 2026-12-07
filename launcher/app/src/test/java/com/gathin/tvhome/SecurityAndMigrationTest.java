@@ -199,6 +199,7 @@ public class SecurityAndMigrationTest {
         java.util.List<String> backupKeys = java.util.Arrays.asList(Config.ON_TV_CHOICE_KEYS);
         assertTrue(backupKeys.contains(Config.QS_HIDDEN_TILES_KEY));
         assertTrue(backupKeys.contains(Config.QS_TILE_ORDER_KEY));
+        assertTrue(backupKeys.contains("volume_hold_repeat"));
         for (QuickToggle toggle : QuickToggle.values()) {
             assertTrue("Missing ON_TV_CHOICE_KEYS entry for " + toggle.key, backupKeys.contains(toggle.key));
         }

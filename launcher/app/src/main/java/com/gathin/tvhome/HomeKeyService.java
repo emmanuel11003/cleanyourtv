@@ -61,6 +61,8 @@ public class HomeKeyService extends AccessibilityService {
     private boolean settingsClearTask;
     /** consume_volume_keys: Volume Up/Down go to VolumeKeys instead of on to the firmware. */
     private boolean consumeVolumeKeys;
+    /** volume_hold_repeat: short taps keep +/-1, held Volume Up/Down repeats smoothly via VolumeKeys. */
+    private boolean volumeHoldRepeat;
     /** app_keys, the same maps InputKeyService reads, for setups that run only this service. */
     private Map<Integer, String> appKeys = Collections.emptyMap();
     private Map<Integer, String> appScancodes = Collections.emptyMap();
@@ -155,7 +157,7 @@ public class HomeKeyService extends AccessibilityService {
             standbyExit = null;
         }
         if (gamepads != null) gamepads.stop();
-        if (consumeVolumeKeys) VolumeKeys.stop();
+        if (consumeVolumeKeys || volumeHoldRepeat) VolumeKeys.stop();
         super.onDestroy();
     }
 
@@ -200,7 +202,8 @@ public class HomeKeyService extends AccessibilityService {
         settingsPanel = config.settingsKeyPanel;
         settingsClearTask = config.settingsKeyClearTask;
         consumeVolumeKeys = config.consumeVolumeKeys;
-        if (!consumeVolumeKeys) VolumeKeys.stop();
+        volumeHoldRepeat = config.volumeHoldRepeat;
+        if (!consumeVolumeKeys && !volumeHoldRepeat) VolumeKeys.stop();
         appKeys = RemoteKeys.parseAppKeys(config.appKeys);
         appScancodes = RemoteKeys.parseAppScancodes(config.appKeys);
         RemoteKeys.applyKeyFilter(this, config.keyFilter);
@@ -287,6 +290,7 @@ public class HomeKeyService extends AccessibilityService {
             powerOnUntil = 0;
         }
         if (consumeVolumeKeys && VolumeKeys.handle(this, event)) return true;
+        if (volumeHoldRepeat && VolumeKeys.handleHoldRepeat(this, event)) return true;
         if (ButtonMapper.handleKeyEvent(this, event)) return true;
         // A scancode entry is more specific than any keycode, so it goes first.
         if (RemoteKeys.handle(this, event, inFront(appScancodes, frontAppScancodes, event.getScanCode()),
@@ -340,7 +344,7 @@ public class HomeKeyService extends AccessibilityService {
     public boolean onUnbind(Intent intent) {
         if (running == this) running = null;
         handler.removeCallbacks(powerOnHomeTask);
-        if (consumeVolumeKeys) VolumeKeys.stop();
+        if (consumeVolumeKeys || volumeHoldRepeat) VolumeKeys.stop();
         RemoteKeys.release(this);
         if (repairRecord && !steppingOut) ServiceRepair.disconnected(this, getClass());
         return super.onUnbind(intent);

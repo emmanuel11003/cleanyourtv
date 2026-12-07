@@ -37,4 +37,13 @@ public class VolumeKeysTest {
         assertFalse(VolumeKeys.changesPress(ACTION_DOWN, 1));
         assertFalse(VolumeKeys.changesPress(ACTION_DOWN, 12));
     }
+
+    @Test
+    public void holdRepeatPassesInitialDownAndUsesConsistentIntervals() {
+        assertTrue(VolumeKeys.shouldPassInitialPress(ACTION_DOWN, 0));
+        assertFalse(VolumeKeys.shouldPassInitialPress(ACTION_DOWN, 1));
+        assertFalse(VolumeKeys.shouldPassInitialPress(ACTION_UP, 0));
+        assertEquals(350L, VolumeKeys.HOLD_DELAY_MS);
+        assertEquals(70L, VolumeKeys.HOLD_INTERVAL_MS);
+    }
 }

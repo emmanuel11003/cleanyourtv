@@ -200,6 +200,8 @@ final class Config {
     final boolean consumeVolumeKeys;
     /** With keyFilter on, a volume change stops the key services filtering for a few seconds (volume_pauses_filter). */
     final boolean volumePausesFilter;
+    /** With keyFilter on, short Volume taps pass through and held Volume Up/Down repeats smoothly (volume_hold_repeat). */
+    final boolean volumeHoldRepeat;
     /** Channel Up/Down do nothing while Home is in front, instead of opening the TV's Live TV app. */
     final boolean homeIgnoreChannelKeys;
     /** Stock launcher whose home screen is sent back here if the firmware revives it (config.xml stock_home_redirect). */
@@ -326,7 +328,7 @@ final class Config {
                    List<RaceWeekend.Race> raceCalendar, boolean cinematicHome, boolean ambientGlow, boolean appGlow, boolean fadeRows, int homeIdleClockMinutes,
                    boolean keyFilter, boolean dockGlass, String glowStyle, boolean wallpaperCaptions,
                    boolean handleViewInputs, boolean tileMenu, boolean dockEvenPadding, boolean dockBand, boolean cinematicDots, boolean cinematicWhiteFocus, boolean wifiStatusColor, int cinematicScrim, int cinematicArt,
-                   Map<String, Set<String>> wallpaperMoods, boolean gamepadPassthrough, boolean consumeVolumeKeys, boolean volumePausesFilter, boolean homeIgnoreChannelKeys, boolean powerOnHome, boolean homeLongPressHome, boolean wifiStatusWarnings, List<String> topBarApps, boolean showGreeting, boolean headerWhite, boolean clockWallpaper, int clockWallpaperDim, boolean clockGlow, String glassStyle, boolean singleRow, boolean dockBandAll, boolean lunarDate, int lunarUtcOffset, boolean dateBelowClock, boolean vpnPill, String locale, boolean powerOnHomeAlways, boolean inputsConnectedOnly, boolean inputsCecStateOnly,
+                   Map<String, Set<String>> wallpaperMoods, boolean gamepadPassthrough, boolean consumeVolumeKeys, boolean volumePausesFilter, boolean volumeHoldRepeat, boolean homeIgnoreChannelKeys, boolean powerOnHome, boolean homeLongPressHome, boolean wifiStatusWarnings, List<String> topBarApps, boolean showGreeting, boolean headerWhite, boolean clockWallpaper, int clockWallpaperDim, boolean clockGlow, String glassStyle, boolean singleRow, boolean dockBandAll, boolean lunarDate, int lunarUtcOffset, boolean dateBelowClock, boolean vpnPill, String locale, boolean powerOnHomeAlways, boolean inputsConnectedOnly, boolean inputsCecStateOnly,
                    int openOnStartNetworkWait, boolean openOnStartOnWake, boolean iconOnlyVpn, String clockFormat, boolean backOpensClock, boolean glowSnap, float animationScale,
                    boolean settingsKeyClearTask, boolean reduceTransparency, String appearance, String homeSizePreset,
                    boolean showNowPlayingHome, boolean showNowPlayingQuickSettings, String startupDestination) {
@@ -429,6 +431,7 @@ final class Config {
         this.gamepadPassthrough = gamepadPassthrough;
         this.consumeVolumeKeys = consumeVolumeKeys;
         this.volumePausesFilter = volumePausesFilter;
+        this.volumeHoldRepeat = volumeHoldRepeat;
         this.homeIgnoreChannelKeys = homeIgnoreChannelKeys;
         this.powerOnHome = powerOnHome;
         this.homeLongPressHome = homeLongPressHome;
@@ -674,6 +677,7 @@ final class Config {
         boolean gamepadPassthrough = res.getBoolean(R.bool.gamepad_passthrough);
         boolean consumeVolumeKeys = res.getBoolean(R.bool.consume_volume_keys);
         boolean volumePausesFilter = res.getBoolean(R.bool.volume_pauses_filter);
+        boolean volumeHoldRepeat = res.getBoolean(R.bool.volume_hold_repeat);
         boolean homeIgnoreChannelKeys = res.getBoolean(R.bool.home_ignore_channel_keys);
         boolean powerOnHome = res.getBoolean(R.bool.power_on_home);
         boolean homeLongPressHome = res.getBoolean(R.bool.home_long_press_home);
@@ -799,6 +803,7 @@ final class Config {
             gamepadPassthrough = bool(json, "gamepad_passthrough", gamepadPassthrough);
             consumeVolumeKeys = bool(json, "consume_volume_keys", consumeVolumeKeys);
             volumePausesFilter = bool(json, "volume_pauses_filter", volumePausesFilter);
+            volumeHoldRepeat = bool(json, "volume_hold_repeat", volumeHoldRepeat);
             homeIgnoreChannelKeys = bool(json, "home_ignore_channel_keys", homeIgnoreChannelKeys);
             powerOnHome = bool(json, "power_on_home", powerOnHome);
             homeLongPressHome = bool(json, "home_long_press_home", homeLongPressHome);
@@ -935,6 +940,7 @@ final class Config {
         gamepadPassthrough = prefBool(choices, "gamepad_passthrough", gamepadPassthrough);
         consumeVolumeKeys = prefBool(choices, "consume_volume_keys", consumeVolumeKeys);
         volumePausesFilter = prefBool(choices, "volume_pauses_filter", volumePausesFilter);
+        volumeHoldRepeat = prefBool(choices, "volume_hold_repeat", volumeHoldRepeat);
         homeIgnoreChannelKeys = prefBool(choices, "home_ignore_channel_keys", homeIgnoreChannelKeys);
         restoreKeyServices = prefBool(choices, "restore_key_services", restoreKeyServices);
         powerOnHome = prefBool(choices, "power_on_home", powerOnHome);
@@ -1039,7 +1045,7 @@ final class Config {
                 json == null ? Collections.emptyList() : raceCalendar(json), cinematic, ambientGlow, appGlow, fadeRows,
                 Math.max(0, idleClockMinutes), keyFilter, dockGlass, glowStyle, wallpaperCaptions, handleViewInputs, tileMenu, dockEvenPadding,
                 dockBand, cinematicDots, cinematicWhiteFocus, wifiStatusColor, cinematicScrim, cinematicArt, wallpaperMoods, gamepadPassthrough,
-                consumeVolumeKeys, volumePausesFilter, homeIgnoreChannelKeys, powerOnHome, homeLongPressHome, wifiStatusWarnings, topBarApps, showGreeting, headerWhite, clockWallpaper,
+                consumeVolumeKeys, volumePausesFilter, volumeHoldRepeat, homeIgnoreChannelKeys, powerOnHome, homeLongPressHome, wifiStatusWarnings, topBarApps, showGreeting, headerWhite, clockWallpaper,
                 Math.max(0, Math.min(90, clockWallpaperDim)), clockGlow, glassStyle, singleRow && dockRow, dockBandAll, lunar, lunarOffset,
                 dateBelowClock, vpnPill, locale, powerOnHomeAlways, inputsConnectedOnly, inputsCecStateOnly,
                 Math.max(0, Math.min(600, openOnStartNetworkWait)), openOnStartOnWake, iconOnlyVpn, clockFormat, backOpensClock, glowSnap, animationScale,
@@ -1092,7 +1098,7 @@ final class Config {
             "show_greeting", "date_below_clock", "header_white", "clock_glow", "back_opens_clock",
             "home_idle_clock_minutes", "reduced_motion", "focus_overshoot", "always_show_names",
             REDUCE_TRANSPARENCY_KEY, APPEARANCE_KEY, HOME_SIZE_KEY, SHOW_NOW_PLAYING_HOME_KEY, SHOW_NOW_PLAYING_QS_KEY,
-            QS_HIDDEN_TILES_KEY, QS_TILE_ORDER_KEY,
+            QS_HIDDEN_TILES_KEY, QS_TILE_ORDER_KEY, "volume_hold_repeat",
             "reorder_button", "launcher_settings_button", "top_menu", "show_home_settings_shortcut",
             "tile_menu", "uniform_tiles", "module_cards", "inputs_connected_only", "inputs_cec_state_only",
             "wifi_status_color", "wifi_status_warnings", "vpn_pill", "icon_only_buttons", "icon_only_inputs", "icon_only_vpn"

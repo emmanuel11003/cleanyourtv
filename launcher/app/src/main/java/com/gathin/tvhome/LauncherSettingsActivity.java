@@ -2036,6 +2036,11 @@ public final class LauncherSettingsActivity extends Activity {
                     choices.edit().putBoolean("volume_pauses_filter", v).apply();
                     markChangedAndSyncHelpers();
                 });
+        addSwitchRow("compat_vol_hold_repeat", "Long-Press Volume Repeat", config.volumeHoldRepeat,
+                "Keep +/-1 short press and smoothly repeat while holding Volume Up or Down.", v -> {
+                    choices.edit().putBoolean("volume_hold_repeat", v).apply();
+                    markChangedAndSyncHelpers();
+                });
         addSwitchRow("compat_ch_ignore", "Ignore Channel Keys on Home", config.homeIgnoreChannelKeys,
                 "Prevent Ch+/Ch- from launching Live TV while on Home.", v -> {
                     choices.edit().putBoolean("home_ignore_channel_keys", v).apply();

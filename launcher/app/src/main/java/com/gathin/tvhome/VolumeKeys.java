@@ -18,11 +18,15 @@ import android.view.KeyEvent;
 final class VolumeKeys {
     static final long REPEAT_DELAY_MS = 500;
     static final long REPEAT_INTERVAL_MS = 60;
+    static final long HOLD_DELAY_MS = 350;
+    static final long HOLD_INTERVAL_MS = 70;
     static final int MAX_REPEATS = 120;
 
     /** Created on first use, so the class loads in JVM tests that only call the pure methods. */
     private static Handler handler;
     private static Runnable step;
+    private static long activeDownTime = -1;
+    private static int activeKeyCode;
 
     private VolumeKeys() {
     }
@@ -39,6 +43,38 @@ final class VolumeKeys {
         return action != KeyEvent.ACTION_DOWN || repeatCount == 0;
     }
 
+    /** In hold-repeat mode, the initial down passes through cleanly for a +/-1 tap before repeat kicks in. */
+    static boolean shouldPassInitialPress(int action, int repeatCount) {
+        return action == KeyEvent.ACTION_DOWN && repeatCount == 0;
+    }
+
+    /**
+     * Long-press volume repeat: passes initial press and release through cleanly so short taps keep their exact +/-1
+     * step, while holding Volume Up or Down repeats smoothly every HOLD_INTERVAL_MS after HOLD_DELAY_MS.
+     */
+    static boolean handleHoldRepeat(Context context, KeyEvent event) {
+        int direction = direction(event.getKeyCode());
+        if (direction == 0) return false;
+        int action = event.getAction();
+        int repeat = event.getRepeatCount();
+        long downTime = event.getDownTime();
+        if (action == KeyEvent.ACTION_DOWN) {
+            if (shouldPassInitialPress(action, repeat)) {
+                if (activeDownTime == downTime && activeKeyCode == event.getKeyCode() && step != null) {
+                    return false;
+                }
+                startRepeat(context, direction, event.getKeyCode(), downTime, HOLD_DELAY_MS, HOLD_INTERVAL_MS);
+                return false;
+            }
+            return activeDownTime == downTime && activeKeyCode == event.getKeyCode();
+        }
+        if (action == KeyEvent.ACTION_UP || action == KeyEvent.ACTION_MULTIPLE) {
+            stop();
+            return false;
+        }
+        return false;
+    }
+
     /** Swallows a volume key (true) and repeats it while held; any other key is left alone (false). */
     static boolean handle(Context context, KeyEvent event) {
         int direction = direction(event.getKeyCode());
@@ -46,8 +82,17 @@ final class VolumeKeys {
         if (!changesPress(event.getAction(), event.getRepeatCount())) return true;
         stop();
         if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
+        startRepeat(context, direction, event.getKeyCode(), event.getDownTime(), REPEAT_DELAY_MS, REPEAT_INTERVAL_MS);
+        return true;
+    }
+
+    private static void startRepeat(Context context, int direction, int keyCode, long downTime,
+                                    long delayMs, long intervalMs) {
+        stop();
         AudioManager audio = context.getSystemService(AudioManager.class);
-        if (audio == null) return true;
+        if (audio == null) return;
+        activeDownTime = downTime;
+        activeKeyCode = keyCode;
         if (handler == null) handler = new Handler(Looper.getMainLooper());
         step = new Runnable() {
             private int repeats = 0;
@@ -59,16 +104,17 @@ final class VolumeKeys {
                     return;
                 }
                 audio.adjustVolume(direction, AudioManager.FLAG_SHOW_UI);
-                handler.postDelayed(this, REPEAT_INTERVAL_MS);
+                handler.postDelayed(this, intervalMs);
             }
         };
-        handler.postDelayed(step, REPEAT_DELAY_MS);
-        return true;
+        handler.postDelayed(step, delayMs);
     }
 
     /** Ends a repeat in progress, e.g. when the service goes away while a key is held. */
     static void stop() {
         if (handler != null && step != null) handler.removeCallbacks(step);
         step = null;
+        activeDownTime = -1;
+        activeKeyCode = 0;
     }
 }
