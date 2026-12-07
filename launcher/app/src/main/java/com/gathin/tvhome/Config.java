@@ -999,8 +999,11 @@ final class Config {
                 internal.delete();
             }
         }
-        // Built-in default wallpaper is enabled unless a theme sets "wallpaper": false or the user picks "none".
-        boolean wallpaperEnabled = json == null || bool(json, "wallpaper", true);
+        String wallpaperChoice = prefStr(choices, WALLPAPER_CHOICE_KEY, null);
+        // Built-in default wallpaper is enabled unless a theme sets "wallpaper": false (without explicit re-enable)
+        // or the user picks "none".
+        boolean wallpaperEnabled = WallpaperRotation.CHOICE_DEFAULT.equals(wallpaperChoice)
+                || json == null || bool(json, "wallpaper", true);
         if (!wallpaperEnabled) wallpaper = null;
         int rotationMinutes = json == null ? 0 : integer(json, "wallpaper_rotation_minutes", 0, 0, 1440);
         int wallpaperDim = json == null ? 0 : integer(json, "wallpaper_dim", 0, 0, 90);
@@ -1024,8 +1027,7 @@ final class Config {
         }
         if (wallpapers.isEmpty() && wallpaper != null) wallpapers.add(wallpaper);
         // An on-TV wallpaper pick overrides the theme: a filename from the wallpapers/
-        // collection, or "none". Unset means the theme decides (off by default).
-        String wallpaperChoice = prefStr(choices, WALLPAPER_CHOICE_KEY, null);
+        // collection, "default", or "none". Unset means the theme decides (off by default).
         List<File> chosen = WallpaperRotation.chosen(dir == null ? Collections.emptyList()
                 : WallpaperRotation.images(new File(dir, "wallpapers")), wallpaper, wallpaperChoice);
         if (chosen != null) {
@@ -1113,6 +1115,9 @@ final class Config {
             "home_idle_clock_minutes", "reduced_motion", "focus_overshoot", "always_show_names",
             REDUCE_TRANSPARENCY_KEY, APPEARANCE_KEY, HOME_SIZE_KEY, SHOW_NOW_PLAYING_HOME_KEY, SHOW_NOW_PLAYING_QS_KEY,
             QS_HIDDEN_TILES_KEY, QS_TILE_ORDER_KEY, "volume_hold_repeat",
+            "key_filter", "gamepad_passthrough", "consume_volume_keys", "volume_pauses_filter",
+            "home_ignore_channel_keys", "restore_key_services", "power_on_home", "power_on_home_always",
+            "home_long_press_home", "settings_key_panel", "settings_key_clear_task", "handle_view_inputs",
             "reorder_button", "launcher_settings_button", "top_menu", "show_home_settings_shortcut",
             "tile_menu", "uniform_tiles", "module_cards", "inputs_connected_only", "inputs_cec_state_only",
             "wifi_status_color", "wifi_status_warnings", "vpn_pill", "icon_only_buttons", "icon_only_inputs", "icon_only_vpn"
@@ -1121,11 +1126,6 @@ final class Config {
     static SharedPreferences.Editor clearOnTvChoices(SharedPreferences.Editor editor) {
         for (String key : ON_TV_CHOICE_KEYS) editor.remove(key);
         return editor;
-    }
-
-    static boolean hasOnTvChoices(SharedPreferences choices) {
-        for (String key : ON_TV_CHOICE_KEYS) if (choices.contains(key)) return true;
-        return false;
     }
 
     /**

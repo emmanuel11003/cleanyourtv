@@ -46,6 +46,7 @@ public class GlassView extends View {
     private int cachedH;
     private float cachedRadius = -1f;
     private boolean cachedFlat;
+    private boolean cachedHalo;
     private boolean masksDirty = true;
 
     public GlassView(Context context, AttributeSet attrs) {
@@ -102,7 +103,7 @@ public class GlassView extends View {
     void setStyle(String style) {
         boolean nextFlat = Config.GLASS_RIM.equals(style) || Config.GLASS_HALO.equals(style);
         boolean nextHalo = Config.GLASS_HALO.equals(style);
-        if (nextFlat == flat && nextHalo == halo && !masksDirty) return;
+        if (nextFlat == flat && nextHalo == halo) return;
         flat = nextFlat;
         halo = nextHalo;
         int gAlpha = flat ? glowAlpha / 2 : glowAlpha;
@@ -133,28 +134,17 @@ public class GlassView extends View {
         masksDirty = true;
     }
 
+    /** Drop mask references cleanly without mid-frame recycling while HWUI may hold queued frames. */
     private void releaseMasks() {
-        if (glowMask != null) {
-            glowMask.recycle();
-            glowMask = null;
-        }
-        if (slabMask != null) {
-            slabMask.recycle();
-            slabMask = null;
-        }
-        if (contrastRingMask != null) {
-            contrastRingMask.recycle();
-            contrastRingMask = null;
-        }
-        if (rimMask != null) {
-            rimMask.recycle();
-            rimMask = null;
-        }
+        glowMask = null;
+        slabMask = null;
+        contrastRingMask = null;
+        rimMask = null;
     }
 
     private void ensureMasks(int w, int h) {
         if (!masksDirty && w == cachedW && h == cachedH
-                && Math.abs(radius - cachedRadius) < 0.25f && flat == cachedFlat
+                && Math.abs(radius - cachedRadius) < 0.25f && flat == cachedFlat && halo == cachedHalo
                 && rimMask != null && !rimMask.isRecycled()) {
             return;
         }
@@ -163,27 +153,30 @@ public class GlassView extends View {
         cachedH = h;
         cachedRadius = radius;
         cachedFlat = flat;
+        cachedHalo = halo;
         masksDirty = false;
         if (w <= 0 || h <= 0) return;
 
         float inset = 6f * density;
         RectF r = new RectF(inset, inset, w - inset, h - inset);
 
-        // 1. Outer glow ALPHA_8 mask: 16 smooth quadratic-falloff rings baked once per size.
-        glowMask = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8);
-        Canvas gc = new Canvas(glowMask);
-        Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
-        gp.setStyle(Paint.Style.STROKE);
-        int rings = 16;
-        float step = inset / rings;
-        gp.setStrokeWidth(step + 0.65f);
-        for (int i = 0; i < rings; i++) {
-            float o = step * (i + 0.5f);
-            float t = 1f - (float) i / rings;
-            // Smooth quadratic falloff produces a softer, band-free optical halo around the card.
-            int a = Math.round(255f * (0.35f * t + 0.65f * t * t));
-            gp.setColor((a << 24) | 0xFFFFFF);
-            gc.drawRoundRect(r.left - o, r.top - o, r.right + o, r.bottom + o, radius + o, radius + o, gp);
+        // 1. Outer glow ALPHA_8 mask: 16 smooth quadratic-falloff rings baked once per size (skipped for rim-only).
+        if (!flat || halo) {
+            glowMask = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8);
+            Canvas gc = new Canvas(glowMask);
+            Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+            gp.setStyle(Paint.Style.STROKE);
+            int rings = 16;
+            float step = inset / rings;
+            gp.setStrokeWidth(step + 0.65f);
+            for (int i = 0; i < rings; i++) {
+                float o = step * (i + 0.5f);
+                float t = 1f - (float) i / rings;
+                // Smooth quadratic falloff produces a softer, band-free optical halo around the card.
+                int a = Math.round(255f * (0.35f * t + 0.65f * t * t));
+                gp.setColor((a << 24) | 0xFFFFFF);
+                gc.drawRoundRect(r.left - o, r.top - o, r.right + o, r.bottom + o, radius + o, radius + o, gp);
+            }
         }
 
         // 2. Translucent glass slab + top 45% specular sheen ALPHA_8 mask.

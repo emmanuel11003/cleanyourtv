@@ -79,11 +79,15 @@ final class TvInputRouter {
     }
 
     static void openStartAppOnWake(MainActivity host) {
-        String app = host.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE)
-                .getString(OpenOnStart.KEY, "");
+        if (Config.STARTUP_HOME.equals(host.startupDestination)) return;
+        String app = host.openOnStartChoice
+                ? host.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE).getString(OpenOnStart.KEY, "")
+                : "";
+        boolean wantLiveTv = Config.STARTUP_LIVE_TV.equals(host.startupDestination)
+                || (host.startupDestination.isEmpty() && host.bootToLiveTv);
         Intent i = !app.isEmpty() && !app.equals(host.getPackageName())
                 ? OpenOnStart.intent(host.getPackageManager(), app)
-                : (host.bootToLiveTv || Config.STARTUP_LIVE_TV.equals(host.startupDestination) ? liveTvIntent(host) : null);
+                : (wantLiveTv ? liveTvIntent(host) : null);
         if (i != null) openWhenReady(host, i);
     }
 

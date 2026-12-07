@@ -27,9 +27,10 @@ final class AdaptiveGlassDrawable extends Drawable {
     private LinearGradient unfocusedShader;
     private int shaderTop = Integer.MIN_VALUE;
     private int shaderBottom = Integer.MIN_VALUE;
+    private int currentAlpha = 255;
     private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
 
-    AdaptiveGlassDrawable(int initialAmbientColor, float density, float radiusPx, boolean oval, boolean stateful) {
+    AdaptiveGlassDrawable(float density, float radiusPx, boolean oval, boolean stateful) {
         this.density = density;
         this.radius = radiusPx;
         this.oval = oval;
@@ -102,6 +103,8 @@ final class AdaptiveGlassDrawable extends Drawable {
             rim.setStrokeWidth(density);
             rim.setColor(palette.pillBorder);
         }
+        fill.setAlpha(currentAlpha);
+        rim.setAlpha(currentAlpha);
     }
 
     @Override
@@ -113,8 +116,9 @@ final class AdaptiveGlassDrawable extends Drawable {
 
     @Override
     public void setAlpha(int alpha) {
-        fill.setAlpha(alpha);
-        rim.setAlpha(alpha);
+        currentAlpha = Math.max(0, Math.min(255, alpha));
+        fill.setAlpha(currentAlpha);
+        rim.setAlpha(currentAlpha);
         invalidateSelf();
     }
 

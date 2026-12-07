@@ -43,6 +43,15 @@ final class VolumeKeys {
         return action != KeyEvent.ACTION_DOWN || repeatCount == 0;
     }
 
+    /** True when releasing or canceling {@code keyCode} belongs to the repeat currently running. */
+    static boolean releaseMatchesActive(int activeKey, int releaseKey) {
+        return activeKey == 0 || releaseKey == activeKey;
+    }
+
+    private static boolean releaseMatchesActive(int keyCode) {
+        return releaseMatchesActive(activeKeyCode, keyCode);
+    }
+
     /** In hold-repeat mode, the initial down passes through cleanly for a +/-1 tap before repeat kicks in. */
     static boolean shouldPassInitialPress(int action, int repeatCount) {
         return action == KeyEvent.ACTION_DOWN && repeatCount == 0;
@@ -69,7 +78,7 @@ final class VolumeKeys {
             return activeDownTime == downTime && activeKeyCode == event.getKeyCode();
         }
         if (action == KeyEvent.ACTION_UP || action == KeyEvent.ACTION_MULTIPLE) {
-            stop();
+            if (releaseMatchesActive(event.getKeyCode())) stop();
             return false;
         }
         return false;
@@ -80,8 +89,11 @@ final class VolumeKeys {
         int direction = direction(event.getKeyCode());
         if (direction == 0) return false;
         if (!changesPress(event.getAction(), event.getRepeatCount())) return true;
+        if (event.getAction() != KeyEvent.ACTION_DOWN) {
+            if (releaseMatchesActive(event.getKeyCode())) stop();
+            return true;
+        }
         stop();
-        if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
         startRepeat(context, direction, event.getKeyCode(), event.getDownTime(), REPEAT_DELAY_MS, REPEAT_INTERVAL_MS);
         return true;
     }
@@ -103,7 +115,12 @@ final class VolumeKeys {
                     stop();
                     return;
                 }
-                audio.adjustVolume(direction, AudioManager.FLAG_SHOW_UI);
+                try {
+                    audio.adjustVolume(direction, AudioManager.FLAG_SHOW_UI);
+                } catch (SecurityException | IllegalArgumentException ignored) {
+                    stop();
+                    return;
+                }
                 handler.postDelayed(this, intervalMs);
             }
         };

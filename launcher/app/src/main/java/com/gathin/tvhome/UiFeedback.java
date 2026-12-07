@@ -7,7 +7,7 @@ import android.view.View;
 
 /**
  * Lightweight tactile focus feedback: optional system navigation/click sound effects
- * (zero bundled audio assets) and focus tilt preference.
+ * (zero bundled audio assets).
  */
 final class UiFeedback {
     static final String KEY_UI_SOUNDS = "ui_focus_sounds";
@@ -26,14 +26,6 @@ final class UiFeedback {
         if (ctx == null) return soundsEnabled;
         return ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE)
                 .getBoolean(KEY_UI_SOUNDS, false);
-    }
-
-    static boolean isTiltEnabled(Context ctx) {
-        return false;
-    }
-
-    static boolean isTiltEnabledCached() {
-        return false;
     }
 
     static void playFocus(Context ctx) {

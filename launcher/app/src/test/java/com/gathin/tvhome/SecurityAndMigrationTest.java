@@ -168,6 +168,62 @@ public class SecurityAndMigrationTest {
         assertFalse(SettingsBackup.isValidPrefKey("../escape"));
         assertFalse(SettingsBackup.isValidPrefKey("bad\nkey"));
         assertNull(SettingsBackup.sanitizeRestoredWallpaperPath(null, "/data/local/tmp/wp.jpg"));
+        assertEquals("none", SettingsBackup.sanitizeRestoredWallpaperPath(null, "none"));
+        assertEquals("default", SettingsBackup.sanitizeRestoredWallpaperPath(null, "default"));
+        assertNull(SettingsBackup.sanitizeRestoredWallpaperPath(null, "../evil.jpg"));
+        assertNull(SettingsBackup.sanitizeRestoredWallpaperPath(null, "bad\0path.jpg"));
+    }
+
+    @Test
+    public void httpServerFailsClosedWhenPinMissingRejectsMissingHostAndDoesNotLockOutExpiredToken() throws Exception {
+        WallpaperHttpServer.Handler stub = new WallpaperHttpServer.Handler() {
+            @Override public String statusJson() { return "{}"; }
+            @Override public WallpaperHttpServer.Result applyWallpaper(String target, byte[] imageBytes) {
+                return WallpaperHttpServer.Result.success();
+            }
+            @Override public WallpaperHttpServer.Result clearWallpaper(String target) {
+                return WallpaperHttpServer.Result.success();
+            }
+            @Override public String exportBackupJson() { return "{}"; }
+            @Override public WallpaperHttpServer.Result importBackupJson(String json) {
+                return WallpaperHttpServer.Result.success();
+            }
+        };
+        final long[] now = {2_000_000L};
+        WallpaperHttpServer emptyPinServer = new WallpaperHttpServer(stub, "", () -> {}, () -> now[0]);
+        int p1 = emptyPinServer.start(18791);
+        try {
+            String noHost = rawHttp(p1, "GET /api/status HTTP/1.1\r\nConnection: close\r\n\r\n");
+            assertTrue("Missing Host header must be rejected with 403, got: " + noHost, noHost.contains(" 403 "));
+
+            String pairEmpty = rawHttp(p1, "POST /api/pair HTTP/1.1\r\nHost: 127.0.0.1:" + p1
+                    + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            assertTrue("Empty PIN must fail closed (503), got: " + pairEmpty, pairEmpty.contains(" 503 "));
+        } finally {
+            emptyPinServer.stop();
+        }
+
+        WallpaperHttpServer tokenServer = new WallpaperHttpServer(stub, "123456", () -> {}, () -> now[0]);
+        int p2 = tokenServer.start(18792);
+        try {
+            String paired = rawHttp(p2, "POST /api/pair HTTP/1.1\r\nHost: 127.0.0.1:" + p2
+                    + "\r\nX-Pin: 123456\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            int tokIdx = paired.indexOf("\"token\":\"");
+            String token = paired.substring(tokIdx + 9, paired.indexOf('"', tokIdx + 9));
+
+            now[0] += WallpaperHttpServer.SESSION_TTL_MS + 100L;
+            for (int i = 0; i < 6; i++) {
+                String expired = rawHttp(p2, "GET /api/backup HTTP/1.1\r\nHost: 127.0.0.1:" + p2
+                        + "\r\nX-Session-Token: " + token + "\r\nConnection: close\r\n\r\n");
+                assertTrue("Expired token must return 401 without PIN lockout, got: " + expired,
+                        expired.contains(" 401 "));
+            }
+            String repair = rawHttp(p2, "POST /api/pair HTTP/1.1\r\nHost: 127.0.0.1:" + p2
+                    + "\r\nX-Pin: 123456\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            assertTrue("Valid PIN after expired tokens must pair (200), got: " + repair, repair.contains(" 200 "));
+        } finally {
+            tokenServer.stop();
+        }
     }
 
     @Test

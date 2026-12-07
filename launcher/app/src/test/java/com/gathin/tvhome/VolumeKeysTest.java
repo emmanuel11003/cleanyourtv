@@ -46,4 +46,12 @@ public class VolumeKeysTest {
         assertEquals(350L, VolumeKeys.HOLD_DELAY_MS);
         assertEquals(70L, VolumeKeys.HOLD_INTERVAL_MS);
     }
+
+    @Test
+    public void oppositeVolumeReleaseDoesNotStopActiveHold() {
+        assertTrue(VolumeKeys.releaseMatchesActive(KEYCODE_VOLUME_UP, KEYCODE_VOLUME_UP));
+        assertFalse(VolumeKeys.releaseMatchesActive(KEYCODE_VOLUME_UP, KEYCODE_VOLUME_DOWN));
+        assertFalse(VolumeKeys.releaseMatchesActive(KEYCODE_VOLUME_DOWN, KEYCODE_VOLUME_UP));
+        assertTrue(VolumeKeys.releaseMatchesActive(0, KEYCODE_VOLUME_DOWN));
+    }
 }

@@ -93,8 +93,9 @@ public class HomeKeyService extends AccessibilityService {
     private BroadcastReceiver standbyExit;
     /** disableSelf is how this service leaves for standby, not the user turning it off. */
     private boolean steppingOut;
+    private boolean initialBind = true;
     /** The bound helper, so the opt-in broadcast can arm it without waiting for a new connection. */
-    static HomeKeyService running;
+    static volatile HomeKeyService running;
 
     static void reloadConfigFromHost() {
         HomeKeyService service = running;
@@ -219,13 +220,16 @@ public class HomeKeyService extends AccessibilityService {
                 stockHome.add(ri.activityInfo.name);
             }
         }
-        // power_on_home, off by default. Not with boot_to_live_tv, or with Live TV picked as the Open on start app:
+        // power_on_home, off by default. Not with Live TV startup or with Live TV picked as the Open on start app:
         // those open Live TV on purpose at boot.
-        String openOnStart = config.openOnStartChoice
+        boolean destHome = Config.STARTUP_HOME.equals(config.startupDestination);
+        boolean destLiveTv = Config.STARTUP_LIVE_TV.equals(config.startupDestination)
+                || (config.startupDestination.isEmpty() && config.bootToLiveTv);
+        String openOnStart = (!destHome && config.openOnStartChoice)
                 ? getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE).getString(OpenOnStart.KEY, "") : "";
-        powerOnLiveTv = config.powerOnHome && !config.bootToLiveTv && !config.liveTvPackage.equals(openOnStart)
+        powerOnLiveTv = config.powerOnHome && !destLiveTv && !config.liveTvPackage.equals(openOnStart)
                 ? config.liveTvPackage : "";
-        powerOnAlways = config.powerOnHomeAlways && !config.bootToLiveTv && openOnStart.isEmpty();
+        powerOnAlways = config.powerOnHomeAlways && !destLiveTv && openOnStart.isEmpty();
         if (!powerOnLiveTv.isEmpty() || powerOnAlways) {
             armPowerOnHome();
         } else if (screenOnReceiver != null) {
@@ -253,7 +257,8 @@ public class HomeKeyService extends AccessibilityService {
                 setServiceInfo(info);
             }
         }
-        if (!stockHome.isEmpty() || !powerOnLiveTv.isEmpty()) probeAtBoot();
+        if (initialBind && (!stockHome.isEmpty() || !powerOnLiveTv.isEmpty())) probeAtBoot();
+        initialBind = false;
         armStandbyExit();
         holdAppKeys = RemoteKeys.parseHoldAppKeys(config.appKeys);
         holdAppScancodes = RemoteKeys.parseHoldAppScancodes(config.appKeys);
@@ -291,6 +296,7 @@ public class HomeKeyService extends AccessibilityService {
         }
         if (consumeVolumeKeys && VolumeKeys.handle(this, event)) return true;
         if (volumeHoldRepeat && VolumeKeys.handleHoldRepeat(this, event)) return true;
+        if (ButtonMapper.isCapturingKey() && !ButtonMapper.isProtectedKey(event.getKeyCode())) return false;
         if (ButtonMapper.handleKeyEvent(this, event)) return true;
         // A scancode entry is more specific than any keycode, so it goes first.
         if (RemoteKeys.handle(this, event, inFront(appScancodes, frontAppScancodes, event.getScanCode()),

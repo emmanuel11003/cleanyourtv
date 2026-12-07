@@ -23,7 +23,7 @@ import java.util.Calendar;
  * glow that travels with the sun. Off by default (config.xml, sky_intensity = 0); a theme turns
  * it on with {@code "sky_intensity": 60}.
  *
- * Like the ambient glow, the backdrop is one small bitmap (480x270) stretched over the screen:
+ * Like the ambient glow, the backdrop is one small bitmap (240x135) stretched over the screen:
  * a gradient repainted at full resolution every minute is exactly the CPU cost the ambient glow
  * was rewritten to avoid on weak GPUs. It is redrawn once a minute and never animated, so the
  * cost is a single full-screen draw per minute.
@@ -67,22 +67,19 @@ public class SkyView extends View {
         render(false);
     }
 
-    /** Drops the offscreen sky texture when Home is hidden under memory pressure. */
+    /** Drops the offscreen sky texture references cleanly when Home is hidden under memory pressure. */
     void release() {
         setBackground(null);
         drawable = null;
         offscreenCanvas = null;
         lastMinute = -1;
-        if (texture != null) {
-            if (!texture.isRecycled()) texture.recycle();
-            texture = null;
-        }
+        texture = null;
     }
 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (intensity > 0) render(true);
+        if (intensity > 0) render(false);
     }
 
     /** Today's sunrise and sunset at the configured place, or null without one (fixed reference day). */

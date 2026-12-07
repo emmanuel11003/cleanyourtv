@@ -78,12 +78,12 @@ final class LibraryApps {
         return true;
     }
 
-    static void replaceAll(Context context, Set<String> additions, Set<String> removed) {
-        writeSet(store(context, false), additions);
-        writeSet(store(context, true), removed);
+    static boolean replaceAll(Context context, Set<String> additions, Set<String> removed) {
+        return writeSet(store(context, false), additions)
+                && writeSet(store(context, true), removed);
     }
 
-    private static void writeSet(AtomicFile file, Set<String> items) {
+    private static boolean writeSet(AtomicFile file, Set<String> items) {
         FileOutputStream output = null;
         try {
             Set<String> valid = new HashSet<>();
@@ -96,9 +96,11 @@ final class LibraryApps {
             output = file.startWrite();
             output.write(bytes);
             file.finishWrite(output);
+            return true;
         } catch (IOException | RuntimeException e) {
             if (output != null) file.failWrite(output);
             Log.w("TvHome.Library", "Could not replace shortcut choices", e);
+            return false;
         }
     }
 

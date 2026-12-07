@@ -83,6 +83,11 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         applyPaletteColors();
     }
 
+    void invalidateDockBounds() {
+        cachedDockLeft = Float.NaN;
+        cachedDockRight = Float.NaN;
+    }
+
     private void applyPaletteColors() {
         if (palette.opaque || palette.light) {
             band.setShader(null);
@@ -134,9 +139,9 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         int cardWidth = 0;
         for (int i = 0; i < parent.getChildCount(); i++) {
             View child = parent.getChildAt(i);
-            int pos = parent.getChildAdapterPosition(child);
-            if (pos < 0 || (!bandAll && pos >= dockSize)) continue;
             RecyclerView.ViewHolder vh = parent.getChildViewHolder(child);
+            int pos = vh != null ? vh.getBindingAdapterPosition() : RecyclerView.NO_POSITION;
+            if (pos < 0 || (!bandAll && pos >= dockSize)) continue;
             View card = vh instanceof AppAdapter.Holder ? ((AppAdapter.Holder) vh).card : child.findViewById(R.id.card);
             if (card == null) continue;
             float l = child.getLeft() + card.getLeft();

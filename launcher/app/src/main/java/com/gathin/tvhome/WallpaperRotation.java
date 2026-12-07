@@ -44,14 +44,17 @@ final class WallpaperRotation {
 
     /** The on-TV choice (Launcher settings, Wallpaper) that turns the wallpaper off. */
     static final String CHOICE_NONE = "none";
+    /** Explicit on-TV choice forcing default wallpaper on even when the theme specifies "wallpaper": false. */
+    static final String CHOICE_DEFAULT = "default";
 
     /**
      * What an on-TV wallpaper choice puts on Home in place of the theme's rotation: null when the theme decides
-     * (no choice, or a picture that is no longer there), an empty list for {@link #CHOICE_NONE}, or the one picture
-     * chosen from the theme's collection, its single {@code single} wallpaper, or a custom image file path.
+     * (no choice, {@link #CHOICE_DEFAULT}, or a picture that is no longer there), an empty list for
+     * {@link #CHOICE_NONE}, or the one picture chosen from the theme's collection, its single {@code single}
+     * wallpaper, or a custom image file path.
      */
     static List<File> chosen(List<File> collection, File single, String choice) {
-        if (choice == null) return null;
+        if (choice == null || CHOICE_DEFAULT.equals(choice)) return null;
         if (CHOICE_NONE.equals(choice)) return Collections.emptyList();
         File picked = find(collection, choice);
         if (picked == null && single != null

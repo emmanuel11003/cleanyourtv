@@ -384,6 +384,14 @@ public final class LauncherSettingsActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (!popScreen()) {
+            super.onBackPressed();
+        }
+    }
+
     private void applyRootBackdrop() {
         TvOsTheme.Palette next = TvOsTheme.resolve(this, config);
         if (next.id == appliedBackdropPaletteId && palette.id == next.id) return;
@@ -853,13 +861,7 @@ public final class LauncherSettingsActivity extends Activity {
         addInlineSelectorRow("pick_home_size", R.drawable.ic_apps,
                 getString(R.string.set_home_size), homeSizeSummaryLabel(),
                 getString(R.string.set_home_size_desc), delta -> {
-                    String cur = TvOsTheme.effectiveHomeSizePreset(config.homeSizePreset, config.columns);
-                    boolean nextLarge = !TvOsTheme.SIZE_LARGE.equals(cur);
-                    choices.edit()
-                            .putString(Config.HOME_SIZE_KEY, nextLarge ? TvOsTheme.SIZE_LARGE : TvOsTheme.SIZE_DEFAULT)
-                            .putInt("columns", nextLarge ? TvOsTheme.LARGE_PRESET_COLUMNS : TvOsTheme.DEFAULT_PRESET_COLUMNS)
-                            .apply();
-                    markChanged();
+                    stepHomeSizePreset(delta);
                     return homeSizeSummaryLabel();
                 }, () -> pushScreen(SCR_HOME_SIZE));
 
@@ -870,16 +872,18 @@ public final class LauncherSettingsActivity extends Activity {
                     if (v) {
                         String prev = choices.getString(PREV_WALLPAPER_KEY, null);
                         if (isSelectableWallpaperChoice(prev, Config.dir(this))) {
-                            choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, prev).apply();
+                            choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, prev).remove(PREV_WALLPAPER_KEY).apply();
                         } else {
-                            choices.edit().remove(Config.WALLPAPER_CHOICE_KEY).remove(PREV_WALLPAPER_KEY).apply();
+                            choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, WallpaperRotation.CHOICE_DEFAULT)
+                                    .remove(PREV_WALLPAPER_KEY).apply();
                         }
                     } else {
                         String cur = choices.getString(Config.WALLPAPER_CHOICE_KEY, null);
-                        if (cur != null && !"none".equals(cur)) {
+                        if (cur != null && !WallpaperRotation.CHOICE_NONE.equals(cur)
+                                && !WallpaperRotation.CHOICE_DEFAULT.equals(cur)) {
                             choices.edit().putString(PREV_WALLPAPER_KEY, cur).apply();
                         }
-                        choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, "none").apply();
+                        choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, WallpaperRotation.CHOICE_NONE).apply();
                     }
                     markChanged();
                     updateRowValue("pick_wallpaper", currentWallpaperLabel());
@@ -1247,16 +1251,27 @@ public final class LauncherSettingsActivity extends Activity {
                 () -> pushScreen(SCR_TILE_INPUT_OPTIONS));
     }
 
+    private void stepHomeSizePreset(int delta) {
+        String cur = TvOsTheme.effectiveHomeSizePreset(config.homeSizePreset, config.columns);
+        boolean nextLarge;
+        if (TvOsTheme.SIZE_DEFAULT.equals(cur)) {
+            nextLarge = true;
+        } else if (TvOsTheme.SIZE_LARGE.equals(cur)) {
+            nextLarge = false;
+        } else {
+            nextLarge = delta >= 0;
+        }
+        choices.edit()
+                .putString(Config.HOME_SIZE_KEY, nextLarge ? TvOsTheme.SIZE_LARGE : TvOsTheme.SIZE_DEFAULT)
+                .putInt("columns", nextLarge ? TvOsTheme.LARGE_PRESET_COLUMNS : TvOsTheme.DEFAULT_PRESET_COLUMNS)
+                .apply();
+        markChanged();
+    }
+
     private void buildHomeLayoutScreen() {
         addInlineSelectorRow("pick_home_size_layout", 0, getString(R.string.set_home_size),
                 homeSizeSummaryLabel(), getString(R.string.set_home_size_desc), delta -> {
-                    String cur = TvOsTheme.effectiveHomeSizePreset(config.homeSizePreset, config.columns);
-                    boolean nextLarge = !TvOsTheme.SIZE_LARGE.equals(cur);
-                    choices.edit()
-                            .putString(Config.HOME_SIZE_KEY, nextLarge ? TvOsTheme.SIZE_LARGE : TvOsTheme.SIZE_DEFAULT)
-                            .putInt("columns", nextLarge ? TvOsTheme.LARGE_PRESET_COLUMNS : TvOsTheme.DEFAULT_PRESET_COLUMNS)
-                            .apply();
-                    markChanged();
+                    stepHomeSizePreset(delta);
                     updateInlineRowValue("pick_columns", String.valueOf(config.columns));
                     return homeSizeSummaryLabel();
                 }, () -> pushScreen(SCR_HOME_SIZE));
@@ -1536,8 +1551,11 @@ public final class LauncherSettingsActivity extends Activity {
                     int idx = 0;
                     for (int i = 0; i < bgs.length; i++) if (bgs[i].equals(cur)) { idx = i; break; }
                     String next = bgs[(idx + delta + bgs.length) % bgs.length];
-                    choices.edit().putString(Config.SCREENSAVER_BG_KEY, next).apply();
+                    SharedPreferences.Editor ed = choices.edit().putString(Config.SCREENSAVER_BG_KEY, next);
+                    if ("glow".equals(next)) ed.putBoolean("clock_glow", true);
+                    ed.apply();
                     markChanged();
+                    if ("glow".equals(next)) setSwitchRowState("sw_ss_glow", true);
                     return currentScreensaverBgLabel();
                 }, () -> pushScreen(SCR_SS_BACKGROUND));
 
@@ -1563,7 +1581,7 @@ public final class LauncherSettingsActivity extends Activity {
                     }
                     ed.apply();
                     markChanged();
-                    updateInlineRowValue("ss_bg", currentScreensaverBgLabel());
+                    updateInlineRowValue("pick_ss_bg", currentScreensaverBgLabel());
                 });
 
         addSwitchRow("sw_ss_back_clock", R.drawable.ic_remote, "Back on Home Opens Screen Saver", config.backOpensClock,
@@ -1605,7 +1623,7 @@ public final class LauncherSettingsActivity extends Activity {
             popScreen();
         });
         addChoiceRow("ss_bg_glow", getString(R.string.set_ss_bg_glow), "glow".equals(bg), null, () -> {
-            choices.edit().putString(Config.SCREENSAVER_BG_KEY, "glow").apply();
+            choices.edit().putString(Config.SCREENSAVER_BG_KEY, "glow").putBoolean("clock_glow", true).apply();
             markChanged();
             popScreen();
         });
@@ -1618,28 +1636,32 @@ public final class LauncherSettingsActivity extends Activity {
 
     private void buildScreensaverWallpaperPickerScreen() {
         File curFile = findCustomScreensaverFile();
+        String savedChoice = choices.getString(Config.SCREENSAVER_WALLPAPER_KEY, null);
+        boolean followsHome = curFile == null || savedChoice == null || savedChoice.isEmpty();
         File fallbackHome = !config.wallpapers.isEmpty() ? config.wallpapers.get(0) : null;
         Runnable previewCurrent = () -> {
-            if (curFile != null) {
+            if (!followsHome) {
                 updatePreview(curFile, curFile.getName());
             } else {
                 updatePreview(fallbackHome, R.drawable.default_wallpaper, getString(R.string.sync_follows_home));
             }
         };
 
-        addChoiceRow("sswp_follow_home", getString(R.string.sync_follows_home), curFile == null,
+        addChoiceRow("sswp_follow_home", getString(R.string.sync_follows_home), followsHome,
                 () -> updatePreview(fallbackHome, R.drawable.default_wallpaper, getString(R.string.sync_follows_home)), () -> {
                     choices.edit().remove(Config.SCREENSAVER_WALLPAPER_KEY).apply();
+                    WallpaperCache.clearSlot(WallpaperCache.SLOT_SCREENSAVER);
                     markChanged();
                     popScreen();
                 });
 
         if (curFile != null) {
             final String path = curFile.getAbsolutePath();
-            addChoiceRow("sswp_custom", "Custom Screensaver Image", true,
+            addChoiceRow("sswp_custom", "Custom Screensaver Image", !followsHome,
                     () -> updatePreview(curFile, curFile.getName()), () -> {
                         choices.edit().putString(Config.SCREENSAVER_WALLPAPER_KEY, path)
                                 .putString(Config.SCREENSAVER_BG_KEY, "wallpaper").apply();
+                        WallpaperCache.clearSlot(WallpaperCache.SLOT_SCREENSAVER);
                         markChanged();
                         popScreen();
                     });
@@ -1681,9 +1703,8 @@ public final class LauncherSettingsActivity extends Activity {
         addNavRow("rem_button_mapper", getString(R.string.button_mapper),
                 mapped > 0 ? getString(R.string.button_mapper_mapped, mapped) : getString(R.string.button_mapper_reset),
                 getString(R.string.button_mapper_summary), () -> {
-                    pendingFocusKey = "rem_button_mapper";
-                    pendingScrollY = settingsScroll.getScrollY();
-                    ButtonMapper.showButtonMapperMenu(this, () -> renderCurrentScreen("rem_button_mapper", pendingScrollY));
+                    final int sy = settingsScroll != null ? settingsScroll.getScrollY() : 0;
+                    ButtonMapper.showButtonMapperMenu(this, () -> renderCurrentScreen("rem_button_mapper", sy));
                 });
         addNavRow("rem_edit_qs", getString(R.string.qs_edit_controls), null,
                 "Choose which optional tiles appear in Gear Quick Settings.",
@@ -1788,7 +1809,7 @@ public final class LauncherSettingsActivity extends Activity {
 
         String curPin = WallpaperSyncService.currentPinNow(this);
         addActionRow("tb_change_pin", getString(R.string.set_change_pin), "PIN " + curPin,
-                "Generate a fresh 4-digit pairing PIN for browser uploads.", () -> {
+                "Generate a fresh 6-digit pairing PIN for browser uploads.", () -> {
                     String newPin = WallpaperSyncService.rotatePinNow(this);
                     Toast.makeText(this, getString(R.string.pin_rotated_fmt, newPin), Toast.LENGTH_SHORT).show();
                     renderCurrentScreen("tb_change_pin", settingsScroll.getScrollY());
@@ -1798,8 +1819,9 @@ public final class LauncherSettingsActivity extends Activity {
                 "Save settings, layout, hidden apps, and button mappings to JSON.", () -> {
                     if (backupBusy) return;
                     backupBusy = true;
+                    final Context appCtx = getApplicationContext();
                     LauncherExecutors.io().execute(() -> {
-                        SettingsBackup.Summary res = SettingsBackup.exportToDisk(this);
+                        SettingsBackup.Summary res = SettingsBackup.exportToDisk(appCtx);
                         LauncherExecutors.main().post(() -> {
                             backupBusy = false;
                             if (isFinishing() || isDestroyed()) return;
@@ -1819,8 +1841,9 @@ public final class LauncherSettingsActivity extends Activity {
                             config.reduceTransparency, animateTransitions, config.reducedMotion, () -> {
                                 if (backupBusy) return;
                                 backupBusy = true;
+                                final Context appCtx = getApplicationContext();
                                 LauncherExecutors.io().execute(() -> {
-                                    SettingsBackup.Summary res = SettingsBackup.restoreFromDisk(this);
+                                    SettingsBackup.Summary res = SettingsBackup.restoreFromDisk(appCtx);
                                     LauncherExecutors.main().post(() -> {
                                         backupBusy = false;
                                         if (isFinishing() || isDestroyed()) return;
@@ -1897,8 +1920,6 @@ public final class LauncherSettingsActivity extends Activity {
 
         addNavRow("sys_ram", R.drawable.ic_boost, "Memory & RAM Cleaner", null,
                 "View memory usage and stop background apps to free RAM.", () -> {
-                    pendingFocusKey = "sys_ram";
-                    pendingScrollY = settingsScroll.getScrollY();
                     RamManagerDialog.show(this, null);
                 });
 
@@ -1910,8 +1931,8 @@ public final class LauncherSettingsActivity extends Activity {
 
         addActionRow("sys_restart", R.drawable.ic_power, getString(R.string.power_menu), null,
                 "Open the Android TV power / restart dialog.", () -> {
-                    HomeKeyService svc = HomeKeyService.bound();
-                    if (svc != null && svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)) {
+                    if (HomeKeyService.canOpenPowerMenu()) {
+                        HomeKeyService.openPowerMenu();
                         return;
                     }
                     Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
@@ -1936,7 +1957,7 @@ public final class LauncherSettingsActivity extends Activity {
                 if (val == 0) {
                     Toast.makeText(this, R.string.sleep_timer_off, Toast.LENGTH_SHORT).show();
                 } else {
-                    int msgRes = HomeKeyService.bound() != null ? R.string.sleep_timer_set : R.string.sleep_timer_no_helper;
+                    int msgRes = SleepTimer.helper() != null ? R.string.sleep_timer_set : R.string.sleep_timer_no_helper;
                     Toast.makeText(this, getString(msgRes, val), Toast.LENGTH_LONG).show();
                 }
                 popScreen();
@@ -2028,17 +2049,32 @@ public final class LauncherSettingsActivity extends Activity {
                 });
         addSwitchRow("compat_consume_vol", "Consume Volume Keys", config.consumeVolumeKeys,
                 "Handle Volume Up/Down in launcher helpers for consistent auto-repeat.", v -> {
-                    choices.edit().putBoolean("consume_volume_keys", v).apply();
+                    SharedPreferences.Editor ed = choices.edit().putBoolean("consume_volume_keys", v);
+                    if (v) {
+                        ed.putBoolean("volume_hold_repeat", false);
+                        ed.putBoolean("volume_pauses_filter", false);
+                    }
+                    ed.apply();
+                    if (v) {
+                        setSwitchRowState("compat_vol_hold_repeat", false);
+                        setSwitchRowState("compat_vol_pause", false);
+                    }
                     markChangedAndSyncHelpers();
                 });
         addSwitchRow("compat_vol_pause", "Pause Key Filter on Volume", config.volumePausesFilter,
                 "Briefly pause key filtering after volume presses.", v -> {
-                    choices.edit().putBoolean("volume_pauses_filter", v).apply();
+                    SharedPreferences.Editor ed = choices.edit().putBoolean("volume_pauses_filter", v);
+                    if (v) ed.putBoolean("consume_volume_keys", false);
+                    ed.apply();
+                    if (v) setSwitchRowState("compat_consume_vol", false);
                     markChangedAndSyncHelpers();
                 });
         addSwitchRow("compat_vol_hold_repeat", "Long-Press Volume Repeat", config.volumeHoldRepeat,
                 "Keep +/-1 short press and smoothly repeat while holding Volume Up or Down.", v -> {
-                    choices.edit().putBoolean("volume_hold_repeat", v).apply();
+                    SharedPreferences.Editor ed = choices.edit().putBoolean("volume_hold_repeat", v);
+                    if (v) ed.putBoolean("consume_volume_keys", false);
+                    ed.apply();
+                    if (v) setSwitchRowState("compat_consume_vol", false);
                     markChangedAndSyncHelpers();
                 });
         addSwitchRow("compat_ch_ignore", "Ignore Channel Keys on Home", config.homeIgnoreChannelKeys,
@@ -2349,6 +2385,7 @@ public final class LauncherSettingsActivity extends Activity {
         ImageView trailing = null;
         if (kind == RowKind.CHEVRON || kind == RowKind.CHECKED) {
             trailing = new ImageView(this);
+            if (kind == RowKind.CHECKED) trailing.setTag("no_rtl_mirror");
             trailing.setImageDrawable(obtainTrailingIcon(kind == RowKind.CHECKED));
             trailing.setDuplicateParentStateEnabled(true);
             int sz = AppleTvUi.dp(this, 16);
@@ -2908,11 +2945,12 @@ public final class LauncherSettingsActivity extends Activity {
 
     private boolean isHomeWallpaperOn() {
         String c = choices.getString(Config.WALLPAPER_CHOICE_KEY, null);
-        return !"none".equals(c) && (config.wallpaperEnabled || (c != null && !c.isEmpty()));
+        return !WallpaperRotation.CHOICE_NONE.equals(c) && (config.wallpaperEnabled || (c != null && !c.isEmpty()));
     }
 
     private boolean isSelectableWallpaperChoice(String c, File dir) {
-        if (c == null || c.isEmpty() || "none".equals(c)) return false;
+        if (c == null || c.isEmpty() || WallpaperRotation.CHOICE_NONE.equals(c)
+                || WallpaperRotation.CHOICE_DEFAULT.equals(c)) return false;
         if (c.contains("/") || c.contains("\\")) return new File(c).isFile();
         if (dir == null) return false;
         File single = new File(dir, Config.WALLPAPER_NAME);
@@ -2922,8 +2960,10 @@ public final class LauncherSettingsActivity extends Activity {
 
     private String currentWallpaperLabel() {
         String c = choices.getString(Config.WALLPAPER_CHOICE_KEY, null);
-        if ("none".equals(c)) return getString(R.string.opt_off);
-        if (c == null) return config.wallpaperEnabled ? getString(R.string.wallpaper_theme_default) : getString(R.string.opt_off);
+        if (WallpaperRotation.CHOICE_NONE.equals(c)) return getString(R.string.opt_off);
+        if (c == null || WallpaperRotation.CHOICE_DEFAULT.equals(c)) {
+            return config.wallpaperEnabled ? getString(R.string.wallpaper_theme_default) : getString(R.string.opt_off);
+        }
         if (c.contains("/") || c.contains("\\") || "home_wallpaper.jpg".equals(c) || "custom_wallpaper.jpg".equals(c)) {
             if ((c.contains("/") || c.contains("\\")) && !new File(c).isFile()) {
                 return config.wallpaperEnabled ? getString(R.string.wallpaper_theme_default) : getString(R.string.opt_off);

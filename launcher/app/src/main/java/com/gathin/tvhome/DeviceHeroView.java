@@ -37,13 +37,7 @@ public final class DeviceHeroView extends View {
 
     public DeviceHeroView(Context context, AttributeSet attrs) {
         super(context, attrs);
-        String vName = "8.4.1";
-        try {
-            vName = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
-            if (vName == null || vName.isEmpty()) vName = "8.4.1";
-        } catch (Exception ignored) {
-        }
-        versionSubtitle = "v" + vName + " \u00b7 " + TvOsTheme.resolutionProfile(context) + " \u00b7 Native Blue";
+        versionSubtitle = TvOsTheme.versionShort(context) + " \u00b7 " + TvOsTheme.resolutionProfile(context) + " \u00b7 Native Blue";
         rimPaint.setStyle(Paint.Style.STROKE);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(0xFF9095A1);

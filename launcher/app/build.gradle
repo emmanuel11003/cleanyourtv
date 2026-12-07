@@ -103,16 +103,19 @@ android {
 def v6BuildTools = "${android.sdkDirectory}/build-tools/${android.buildToolsVersion}"
 def v6Exe = { String name -> org.gradle.internal.os.OperatingSystem.current().isWindows() ? (name == 'apksigner' ? "${name}.bat" : "${name}.exe") : name }
 
-def optimizeFlavorReleaseApk = { File src, File flavorOutDir, File workDir, String editionSlug, boolean writeCompatAliases ->
+def optimizeFlavorReleaseApk = { File src, File flavorOutDir, File workDir, String flavor, String editionSlug, boolean writeCompatAliases ->
     def bt = v6BuildTools
     workDir.mkdirs()
     flavorOutDir.mkdirs()
     def sharedReleaseDir = layout.buildDirectory.dir('outputs/apk/release').get().asFile
     sharedReleaseDir.mkdirs()
-    def resDir = file('src/main/res')
     def keep = new File(workDir, 'keep-names.cfg')
     def names = new TreeSet<String>()
-    resDir.eachDirMatch(~/drawable.*/) { d -> d.eachFileMatch(~/banner_.*/) { f -> names << f.name.replaceFirst(/\..*$/, '') } }
+    [file('src/main/res'), file("src/${flavor}/res")].each { rDir ->
+        if (rDir.isDirectory()) {
+            rDir.eachDirMatch(~/drawable.*/) { d -> d.eachFileMatch(~/banner_.*/) { f -> names << f.name.replaceFirst(/\..*$/, '') } }
+        }
+    }
     keep.text = names.collect { "drawable/${it}#no_collapse" }.join('\n') + '\n'
     def opt = new File(workDir, 'optimized.apk')
     def aligned = new File(workDir, 'aligned.apk')
@@ -171,8 +174,8 @@ def optimizeFlavorReleaseApk = { File src, File flavorOutDir, File workDir, Stri
             java.nio.file.Files.copy(out.toPath(), new File(sharedReleaseDir, name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         }
     }
-    logger.lifecycle("CleanYourTV v${android.defaultConfig.versionName} (${editionSlug}): ${editionOut} (${out.length()} bytes, gate 1000000)")
-    if (out.length() > 1000000) throw new GradleException("APK size gate exceeded for ${editionSlug}: ${out.length()} > 1000000 bytes")
+    logger.lifecycle("CleanYourTV v${android.defaultConfig.versionName} (${editionSlug}): ${editionOut} (${out.length()} bytes, gate < 1000000)")
+    if (out.length() >= 1000000) throw new GradleException("APK size gate exceeded for ${editionSlug}: ${out.length()} >= 1000000 bytes")
 }
 
 def releaseOptTasks = []
@@ -189,9 +192,19 @@ android.applicationVariants.configureEach { variant ->
         inputs.file(apkDir.map { it.file("app-${flavor}-release.apk") })
         outputs.file(apkDir.map { it.file("tvhome-v${android.defaultConfig.versionName}-${editionSlug}-release.apk") })
         outputs.file(layout.buildDirectory.dir('outputs/apk/release').map { it.file("CleanYourTV-v${android.defaultConfig.versionName}-${editionSlug}.apk") })
+        if (isDefaultCompat) {
+            [
+                "CleanYourTV-v${android.defaultConfig.versionName}.apk",
+                "CleanYourTV-v${android.defaultConfig.versionName}-NativeBlue.apk",
+                'tvhome-release-optimized.apk',
+                'app-release.apk'
+            ].each { aliasName ->
+                outputs.file(layout.buildDirectory.dir('outputs/apk/release').map { it.file(aliasName) })
+            }
+        }
         doLast {
             def src = apkDir.get().file("app-${flavor}-release.apk").asFile
-            optimizeFlavorReleaseApk(src, apkDir.get().asFile, workDir.get().asFile, editionSlug, isDefaultCompat)
+            optimizeFlavorReleaseApk(src, apkDir.get().asFile, workDir.get().asFile, flavor, editionSlug, isDefaultCompat)
         }
     }
     releaseOptTasks << optTask

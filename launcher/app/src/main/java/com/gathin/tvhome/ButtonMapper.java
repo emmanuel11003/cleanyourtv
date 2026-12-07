@@ -350,8 +350,15 @@ public final class ButtonMapper {
                 out.write(data);
                 out.flush();
             }
-            if (!tmp.renameTo(file)) tmp.delete();
+            if (!tmp.renameTo(file) && (!file.exists() || !file.delete() || !tmp.renameTo(file))) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
         } catch (Throwable ignored) {}
+    }
+
+    static boolean isCapturingKey() {
+        return capturingKey;
     }
 
     /** Intercepts a mapped key event and executes its configured target once per release across services. */
@@ -490,7 +497,8 @@ public final class ButtonMapper {
             default:
                 try {
                     PackageManager pm = ctx.getPackageManager();
-                    return pm.getApplicationLabel(pm.getApplicationInfo(target, 0)).toString();
+                    CharSequence lbl = pm.getApplicationLabel(pm.getApplicationInfo(target, 0));
+                    return lbl != null && lbl.length() > 0 ? lbl.toString() : target;
                 } catch (Exception e) {
                     return target;
                 }
@@ -669,14 +677,13 @@ public final class ButtonMapper {
             }
         }
 
-        Collections.sort(allApps, (a, b) ->
-                a.loadLabel(pm).toString().compareToIgnoreCase(b.loadLabel(pm).toString()));
+        Collections.sort(allApps, (a, b) -> safeResolveLabel(pm, a).compareToIgnoreCase(safeResolveLabel(pm, b)));
 
         String current = getMapping(activity, keyCode);
         java.util.List<String> appNames = new ArrayList<>(allApps.size());
         int selected = -1;
         for (int i = 0; i < allApps.size(); i++) {
-            appNames.add(allApps.get(i).loadLabel(pm).toString());
+            appNames.add(safeResolveLabel(pm, allApps.get(i)));
             if (current != null && current.equals(allApps.get(i).activityInfo.packageName)) selected = i;
         }
 
@@ -687,10 +694,20 @@ public final class ButtonMapper {
                 cfg.reduceTransparency, cfg.animations && !cfg.reducedMotion, cfg.reducedMotion, which -> {
                     ResolveInfo chosen = allApps.get(which);
                     String pkg = chosen.activityInfo.packageName;
-                    String label = chosen.loadLabel(pm).toString();
+                    String label = safeResolveLabel(pm, chosen);
                     setMapping(activity, keyCode, pkg);
                     Toast.makeText(activity, getKeyLabel(keyCode) + " \u2192 " + label, Toast.LENGTH_SHORT).show();
                     if (onUpdated != null) onUpdated.run();
                 });
+    }
+
+    private static String safeResolveLabel(PackageManager pm, ResolveInfo ri) {
+        String pkg = ri.activityInfo != null ? ri.activityInfo.packageName : "";
+        try {
+            CharSequence lbl = ri.loadLabel(pm);
+            return lbl != null && lbl.length() > 0 ? lbl.toString() : (pkg != null ? pkg : "");
+        } catch (RuntimeException ignored) {
+            return pkg != null ? pkg : "";
+        }
     }
 }

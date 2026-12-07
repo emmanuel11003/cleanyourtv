@@ -118,6 +118,22 @@ public class TvOsThemeTest {
         assertTrue(keys.contains(Config.HOME_SIZE_KEY));
         assertTrue(keys.contains(Config.REDUCE_TRANSPARENCY_KEY));
         assertTrue(keys.contains("columns"));
+        assertTrue(keys.contains("consume_volume_keys"));
+        assertTrue(keys.contains("volume_pauses_filter"));
+        assertTrue(keys.contains("key_filter"));
+        assertTrue(keys.contains("restore_key_services"));
+    }
+
+    @Test
+    public void polarCoordinatesFallBackSafelyToDefaultSunTimes() {
+        int[] fallback = TvOsTheme.resolveSunMinutes(
+                java.time.LocalDate.of(2026, 6, 21), "78.22", "15.65", java.time.ZoneId.of("UTC"));
+        assertEquals(TvOsTheme.DEFAULT_SUNRISE_MIN, fallback[0]);
+        assertEquals(TvOsTheme.DEFAULT_SUNSET_MIN, fallback[1]);
+
+        int[] valid = TvOsTheme.resolveSunMinutes(
+                java.time.LocalDate.of(2026, 6, 21), "0.0", "0.0", java.time.ZoneId.of("UTC"));
+        assertTrue(valid[0] < valid[1]);
     }
 
     @Test

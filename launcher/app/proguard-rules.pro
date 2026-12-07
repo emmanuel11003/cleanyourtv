@@ -1,6 +1,6 @@
 # Version 6: maximum shrinking. Names are obfuscated and classes repackaged for a smaller dex
 # and a faster class load on a slow TV CPU. Crash stack traces are mapped back with
-# app/build/outputs/mapping/release/mapping.txt (keep it with each released APK):
+# app/build/outputs/mapping/<flavor>Release/mapping.txt (keep it with each released APK):
 #   retrace mapping.txt stacktrace.txt
 -repackageclasses ''
 -allowaccessmodification

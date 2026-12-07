@@ -5,8 +5,8 @@ This is Emmanuel J Joseph’s fork of [Gathin’s CleanYourTV](https://github.co
 This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Android manifest](launcher/app/src/main/AndroidManifest.xml) declares the `INTERNET` permission solely for the on-demand [wallpaper transfer service](launcher/app/src/main/java/com/gathin/tvhome/WallpaperSyncService.java), gated behind manual server start, a 6-digit pairing PIN, session tokens, LAN-only client filtering, CSRF/Host guards, and a 5-minute idle timeout.
 
 > **Latest Release (`v8.4.1`, `versionCode 86` — Two Resolution Builds, same `com.gathin.tvhome` package):**
-> - **1080p Edition:** [CleanYourTV-v8.4.1-1080p.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.4.1/CleanYourTV-v8.4.1-1080p.apk) (`800,337` B / `781.58 KiB` · SHA-256 `9767B55C93D2FDCE8C7EEA96623C62FF5E4A7D13D11ECA2DFC2CED67E1B382D5`) — `1920x1080` wallpaper, `RGB_565` RAM optimization, `5`-column default.
-> - **4K UHD Edition:** [CleanYourTV-v8.4.1-4k.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.4.1/CleanYourTV-v8.4.1-4k.apk) (`890,449` B / `869.58 KiB` · SHA-256 `C64CC049F43098F2AC755922464322C132CFBDB87C4DA8FDF20AE6704319C3C0`) — `3840x2160` wallpaper, `32-bit ARGB_8888` banners/wallpapers, `880x496` tile & `320px` icon bounds, `6`-column default.
+> - **1080p Edition:** [CleanYourTV-v8.4.1-1080p.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.4.1/CleanYourTV-v8.4.1-1080p.apk) (`788,049` B / `769.58 KiB` · SHA-256 `3BCEDA89089B53B22618AB8E6ADD6D569C7D2F1FFAA35D53253C10BCD89A163B`) — `1920x1080` wallpaper, `RGB_565` RAM optimization, `5`-column default.
+> - **4K UHD Edition:** [CleanYourTV-v8.4.1-4k.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.4.1/CleanYourTV-v8.4.1-4k.apk) (`857,681` B / `837.58 KiB` · SHA-256 `0D332BDFD37C7EE24757B2B4935AD0594B71F7D01FA998AFAE55CB92DCF21D53`) — `3840x2160` wallpaper, `32-bit ARGB_8888` banners/wallpapers, `880x496` tile & `320px` icon bounds, `5`-column default.
 > - **Docs:** [v8.4.1 Release Notes](V8_4_1_RELEASE_NOTES.md) · [v8.4.1 Performance Report](PERF_REPORT_V8_4_1.md) · [Changelog](CHANGELOG.md)
 > **Previous:** [v8.4.0 Release Notes](V8_4_0_RELEASE_NOTES.md) · [tvhome-v8.3.1-release.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.3.1/tvhome-v8.3.1-release.apk) (`730,873` bytes · [Release Notes](V8_3_1_RELEASE_NOTES.md)) · [v8.3 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.3) · [v8.2 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.2)
 
@@ -68,12 +68,13 @@ This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Androi
 - **Spotlight Search, Notification Center & RAM Cleaner**:
   - Fuzzy top-bar **Spotlight Search** across apps, TV inputs, and launcher actions.
   - Built-in **Notification Center** (`GuardRevival`) and interactive **RAM Cleaner & Memory Manager** (`MemoryBooster` + Android 14 App Info Force Stop).
-- **Hardware-Verified Performance on Haier `mt5896` (Android 14, `v8.4.1`)**:
-  - **Quick Settings & Post-Nav Memory:** **`115 ms`** Quick Settings warm median (`97–136 ms`), **`39,668 KB` (`38.74 MiB`)** Post-Navigation PSS (`-3.43%` vs `v8.4.0`), **`43,289 KB` (`42.27 MiB`)** Idle PSS (`-1.39%`).
-  - **UI & Frame Rendering:** **`1.39%`** D-pad stress jank (`1 / 72` frames, **`0`** Missed Vsync, **`0`** Slow UI Thread, **`0`** Slow Bitmap Uploads), **`13 / 14 / 15 ms`** GPU 50th/90th/95th percentiles, **`+0%`** settled idle CPU (`0% u + 0% k`).
-  - **APK Footprint & Stability:** **`742,993 B` (`725.58 KiB`)** (`SHA-256: 2090C166738D414BED2C5349E491D0FA065B7952EAFAC077468471D34AA0E499`), **`406`** JVM unit tests (`0` failures), **`0`** lint errors, and **`0`** crashes/ANRs. Full metrics in [PERF_REPORT_V8_4_1.md](PERF_REPORT_V8_4_1.md).
+- **Hardware-Verified Performance on Haier `mt5896` (Android 14, `v8.4.1` 4K Edition)**:
+  - **Launch & Navigation Latency:** **`891 ms`** Cold Home median (`-19.22%` vs pre-optimization 4K `1103 ms`), **`60 ms`** Return-to-Home median (`-33.33%` vs `90 ms`), **`100 ms`** Quick Settings warm median (`99–152 ms`, `-13.04%`).
+  - **Memory & CPU (`4K UHD`):** **`39,468 KB` (`38.54 MiB`)** initial post-nav PSS (`17,260 KB` idle Native Heap, **`-15.14%`** vs `20,340 KB`), **`0%`** settled idle CPU (`0% u + 0% k`).
+  - **UI & Frame Rendering:** **`0.29%`** paced D-pad stress jank (`2 / 695` frames, `0.14%` legacy, **`0`** Missed Vsync, **`0`** Slow UI Thread, **`0`** Slow Bitmap Uploads), **`20 / 21 / 21 / 23 ms`** total frame P50/90/95/99, **`13 / 17 / 17 / 18 ms`** GPU frame percentiles.
+  - **APK Footprint & Stability:** **`788,049 B` (`769.58 KiB`)** (`1080p`) / **`857,681 B` (`837.58 KiB`)** (`4K`), **`414`** JVM unit tests per flavor (`0` failures), **`0`** lint errors, and **`0`** crashes/ANRs. Full metrics in [PERF_REPORT_V8_4_1.md](PERF_REPORT_V8_4_1.md).
 
-The [launcher build configuration](launcher/app/build.gradle) identifies the current source version (`8.3.1`, `versionCode 84`). See [V8_3_1_RELEASE_NOTES.md](V8_3_1_RELEASE_NOTES.md), [CHANGELOG.md](CHANGELOG.md), and [V8_3_RELEASE_NOTES.md](V8_3_RELEASE_NOTES.md) for full release history.
+The [launcher build configuration](launcher/app/build.gradle) identifies the current source version (`8.4.1`, `versionCode 86`). See [V8_4_1_RELEASE_NOTES.md](V8_4_1_RELEASE_NOTES.md), [CHANGELOG.md](CHANGELOG.md), and [V8_4_0_RELEASE_NOTES.md](V8_4_0_RELEASE_NOTES.md) for full release history.
 
 ## Explore this fork
 

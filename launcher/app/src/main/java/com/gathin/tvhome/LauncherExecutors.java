@@ -4,7 +4,9 @@ import android.os.Handler;
 import android.os.Looper;
 
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -14,14 +16,22 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class LauncherExecutors {
     private static final AtomicInteger THREAD_ID = new AtomicInteger(1);
-    private static final ExecutorService IO = Executors.newFixedThreadPool(2, r -> {
-        Thread t = new Thread(r, "TvHome-IO-" + THREAD_ID.getAndIncrement());
-        t.setPriority(Thread.NORM_PRIORITY - 1);
-        return t;
-    });
+    private static final ExecutorService IO = createIoPool();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private LauncherExecutors() {
+    }
+
+    private static ExecutorService createIoPool() {
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                2, 2, 30L, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
+            Thread t = new Thread(r, "TvHome-IO-" + THREAD_ID.getAndIncrement());
+            t.setPriority(Thread.NORM_PRIORITY - 1);
+            t.setDaemon(true);
+            return t;
+        });
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
     }
 
     static ExecutorService io() {

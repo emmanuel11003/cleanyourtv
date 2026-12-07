@@ -58,4 +58,10 @@ public class DisplayProfileTest {
         assertEquals(160, spec.iconMaxSidePx);
         assertFalse(spec.tileDownscaleRgb565);
     }
+
+    @Test
+    public void wallpaperDefaultChoiceLeavesCollectionIntact() {
+        assertEquals(null, WallpaperRotation.chosen(
+                java.util.Collections.emptyList(), null, WallpaperRotation.CHOICE_DEFAULT));
+    }
 }

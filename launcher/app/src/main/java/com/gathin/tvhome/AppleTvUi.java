@@ -608,7 +608,8 @@ final class AppleTvUi {
         if (chevron != null) {
             chevron.setImageTintList(rowValueColors(p));
             chevron.setImageTintMode(PorterDuff.Mode.SRC_IN);
-            chevron.setScaleX(row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1f : 1f);
+            boolean mirrorRtl = !"no_rtl_mirror".equals(chevron.getTag());
+            chevron.setScaleX(mirrorRtl && row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1f : 1f);
         }
     }
 
@@ -1104,6 +1105,7 @@ final class AppleTvUi {
         ImageView check = null;
         if (checked) {
             check = new ImageView(ctx);
+            check.setTag("no_rtl_mirror");
             check.setImageResource(R.drawable.ic_check);
             check.setDuplicateParentStateEnabled(true);
             int sz = dp(ctx, 18);

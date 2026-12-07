@@ -54,13 +54,8 @@ public final class QuickSettingsActivity extends Activity {
         super.attachBaseContext(LauncherLocale.wrap(base));
     }
 
-    private static volatile int lastAmbientColor = 0xFFFFFFFF;
     private static DateFormat cachedDateFormat;
     private static Locale cachedDateLocale;
-
-    static void setLastAmbientColor(int color) {
-        lastAmbientColor = color;
-    }
 
     private static final class TileViewHolder {
         final String tileId;
@@ -94,10 +89,8 @@ public final class QuickSettingsActivity extends Activity {
     }
 
     private Config cfg;
-    private View layoutMainPanel;
     private View panel;
     private View scrimBackdrop;
-    private ScrollView quickScroll;
     private LinearLayout quickTilesContainer;
     private View btnAllSettings;
     private ImageView btnAllSettingsIcon;
@@ -109,11 +102,11 @@ public final class QuickSettingsActivity extends Activity {
     private boolean animateTransitions;
     private boolean animationsEnabled;
     private boolean reducedMotion;
-    private boolean reduceTransparency;
     private TvOsTheme.Palette palette = TvOsTheme.DARK_GLASS;
     private int[] settingsKeycodes = new int[0];
     private boolean launchingChild;
     private boolean awaitingSettingsReturn;
+    private boolean handledInNewIntent;
     private String pendingReturnTileId;
     private boolean editMode;
     private boolean closing;
@@ -164,7 +157,6 @@ public final class QuickSettingsActivity extends Activity {
         animationsEnabled = cfg.animations;
         animateTransitions = cfg.animations && !cfg.reducedMotion;
         reducedMotion = cfg.reducedMotion;
-        reduceTransparency = cfg.reduceTransparency;
         settingsKeycodes = cfg.settingsKeycodes;
         Motion.setAnimationScale(cfg.animationScale);
         Motion.applyNoneTransition(this);
@@ -173,9 +165,7 @@ public final class QuickSettingsActivity extends Activity {
         ClockFormat.apply(getWindow().getDecorView(), cfg.clockFormat);
 
         panel = findViewById(R.id.panel);
-        layoutMainPanel = panel;
         scrimBackdrop = findViewById(R.id.scrimBackdrop);
-        quickScroll = findViewById(R.id.quickScroll);
         quickTilesContainer = findViewById(R.id.quickTilesContainer);
         sleepTimerOverlay = findViewById(R.id.sleepTimerOverlay);
         if (quickTilesContainer != null) quickTilesContainer.forceHasOverlappingRendering(false);
@@ -769,8 +759,8 @@ public final class QuickSettingsActivity extends Activity {
                 row.addView(hint, hLp);
                 row.setOnKeyListener((v, key, event) -> {
                     if (key != KeyEvent.KEYCODE_DPAD_LEFT && key != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
-                    boolean rtl = layoutMainPanel != null
-                            && layoutMainPanel.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+                    boolean rtl = panel != null
+                            && panel.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
                     int step = (key == KeyEvent.KEYCODE_DPAD_LEFT) ? (rtl ? 1 : -1) : (rtl ? -1 : 1);
                     if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
                             && QuickSettingsGrid.move(order, hidden, tileId, step)) {
@@ -862,7 +852,7 @@ public final class QuickSettingsActivity extends Activity {
     }
 
     private void wireFocusOrder() {
-        boolean rtl = layoutMainPanel != null && layoutMainPanel.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        boolean rtl = panel != null && panel.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
         Map<Integer, QuickSettingsGrid.FocusLinks> links;
         if (editMode) {
             int[] rowIds = new int[renderedEditRows.size()];
@@ -1557,8 +1547,7 @@ public final class QuickSettingsActivity extends Activity {
     }
 
     private boolean isSettingsCloseKey(int kc) {
-        if (kc == KeyEvent.KEYCODE_SETTINGS || kc == KeyEvent.KEYCODE_NOTIFICATION
-                || kc == KeyEvent.KEYCODE_FOCUS) {
+        if (kc == KeyEvent.KEYCODE_SETTINGS) {
             return true;
         }
         for (int code : settingsKeycodes) {
@@ -1618,18 +1607,39 @@ public final class QuickSettingsActivity extends Activity {
                 });
     }
 
+    private void refreshConfigAndMedia(boolean startMedia) {
+        cfg = Config.load(this);
+        animationsEnabled = cfg.animations;
+        animateTransitions = cfg.animations && !cfg.reducedMotion;
+        reducedMotion = cfg.reducedMotion;
+        settingsKeycodes = cfg.settingsKeycodes;
+        Motion.setAnimationScale(cfg.animationScale);
+        ClockFormat.apply(getWindow().getDecorView(), cfg.clockFormat);
+        if (!cfg.showNowPlayingQuickSettings) {
+            if (mediaNowPlaying != null) {
+                mediaNowPlaying.stop();
+                mediaNowPlaying = null;
+            }
+            lastMediaState = null;
+            setMediaCardVisible(false);
+        } else if (mediaNowPlaying == null) {
+            setupMediaCard();
+            if (startMedia && mediaNowPlaying != null) mediaNowPlaying.start();
+        }
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (sleepOverlayOpen) closeSleepTimerControl(false);
         if (awaitingSettingsReturn) {
             awaitingSettingsReturn = false;
+            handledInNewIntent = true;
             launchingChild = false;
             pendingReturnTileId = null;
             if (panel != null) panel.setVisibility(View.VISIBLE);
             if (scrimBackdrop != null) scrimBackdrop.setVisibility(View.VISIBLE);
-            cfg = Config.load(this);
-            Motion.setAnimationScale(cfg.animationScale);
-            ClockFormat.apply(getWindow().getDecorView(), cfg.clockFormat);
+            refreshConfigAndMedia(true);
             applyThemeSurface();
             updateHeaderClock();
             renderTileArea(null);
@@ -1652,8 +1662,8 @@ public final class QuickSettingsActivity extends Activity {
     protected void onStart() {
         super.onStart();
         GuardRevival.registerCallback(notifCallback);
-        if (mediaNowPlaying != null && layoutMainPanel != null) {
-            layoutMainPanel.post(() -> {
+        if (mediaNowPlaying != null && panel != null) {
+            panel.post(() -> {
                 if (!isFinishing() && !isDestroyed() && mediaNowPlaying != null) {
                     mediaNowPlaying.start();
                 }
@@ -1679,7 +1689,7 @@ public final class QuickSettingsActivity extends Activity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         String focusedId = lastFocusedTileId;
-        cfg = Config.load(this);
+        refreshConfigAndMedia(true);
         applyThemeSurface();
         renderTileArea(null);
         quickTilesContainer.post(() -> restoreFocusByTileId(focusedId));
@@ -1693,19 +1703,17 @@ public final class QuickSettingsActivity extends Activity {
             firstResume = false;
             return;
         }
+        if (handledInNewIntent) {
+            handledInNewIntent = false;
+            return;
+        }
         if (awaitingSettingsReturn) {
             String returnTile = pendingReturnTileId;
             awaitingSettingsReturn = false;
             pendingReturnTileId = null;
             if (panel != null) panel.setVisibility(View.VISIBLE);
             if (scrimBackdrop != null) scrimBackdrop.setVisibility(View.VISIBLE);
-            cfg = Config.load(this);
-            animationsEnabled = cfg.animations;
-            animateTransitions = cfg.animations && !cfg.reducedMotion;
-            reducedMotion = cfg.reducedMotion;
-            reduceTransparency = cfg.reduceTransparency;
-            Motion.setAnimationScale(cfg.animationScale);
-            ClockFormat.apply(getWindow().getDecorView(), cfg.clockFormat);
+            refreshConfigAndMedia(true);
             applyThemeSurface();
             updateHeaderClock();
             showSleepTimer();
@@ -1727,13 +1735,7 @@ public final class QuickSettingsActivity extends Activity {
             refreshTileBadges();
             return;
         }
-        cfg = Config.load(this);
-        animationsEnabled = cfg.animations;
-        animateTransitions = cfg.animations && !cfg.reducedMotion;
-        reducedMotion = cfg.reducedMotion;
-        reduceTransparency = cfg.reduceTransparency;
-        Motion.setAnimationScale(cfg.animationScale);
-        ClockFormat.apply(getWindow().getDecorView(), cfg.clockFormat);
+        refreshConfigAndMedia(true);
         applyThemeSurface();
         updateHeaderClock();
         if (!editMode) {
@@ -1760,8 +1762,8 @@ public final class QuickSettingsActivity extends Activity {
             sleepOverlayScrim.animate().cancel();
             sleepOverlayCard.animate().cancel();
         }
-        if (layoutMainPanel != null) {
-            layoutMainPanel.animate().cancel();
+        if (panel != null) {
+            panel.animate().cancel();
         }
         super.onDestroy();
     }

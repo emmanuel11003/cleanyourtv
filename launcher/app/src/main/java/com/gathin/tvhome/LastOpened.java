@@ -66,7 +66,7 @@ final class LastOpened {
 
     /** At most one usage-stats scan a minute: Home resumes on every Back from an app, and the scan reads 14 days. */
     private static final long SYNC_INTERVAL_MS = 60_000L;
-    private static long lastSyncAt;
+    private static volatile long lastSyncAt;
     private static volatile boolean syncing;
 
     /** Asynchronously syncs true app exit times from UsageStatsManager when permitted. */
@@ -76,12 +76,18 @@ final class LastOpened {
         if (lastSyncAt != 0 && started - lastSyncAt < SYNC_INTERVAL_MS) return;
         // The application context: the thread must not keep a finished Activity alive.
         final Context ctx = context.getApplicationContext();
-        if (!hasUsageStatsPermission(ctx)) return;
         lastSyncAt = started;
         syncing = true;
         LauncherExecutors.io().execute(() -> {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            int tid = android.os.Process.myTid();
+            int prevPriority = android.os.Process.THREAD_PRIORITY_DEFAULT;
             try {
+                prevPriority = android.os.Process.getThreadPriority(tid);
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (!hasUsageStatsPermission(ctx)) return;
                 UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
                 if (usm == null) return;
                 long now = System.currentTimeMillis();
@@ -106,6 +112,10 @@ final class LastOpened {
                 if (editor != null) editor.apply();
             } catch (Exception ignored) {
             } finally {
+                try {
+                    android.os.Process.setThreadPriority(tid, prevPriority);
+                } catch (Throwable ignored) {
+                }
                 syncing = false;
             }
         });
@@ -144,6 +154,7 @@ final class LastOpened {
         return out;
     }
 
+    private static final Object DESCRIBE_LOCK = new Object();
     private static long cachedDescribeWhenMin = -1;
     private static long cachedDescribeNowMin = -1;
     private static Locale cachedDescribeLocale;
@@ -160,9 +171,11 @@ final class LastOpened {
         long whenMin = when / DateUtils.MINUTE_IN_MILLIS;
         long nowMin = now / DateUtils.MINUTE_IN_MILLIS;
         Locale loc = Locale.getDefault();
-        if (whenMin == cachedDescribeWhenMin && nowMin == cachedDescribeNowMin
-                && loc.equals(cachedDescribeLocale) && cachedDescribeStr != null) {
-            return cachedDescribeStr;
+        synchronized (DESCRIBE_LOCK) {
+            if (whenMin == cachedDescribeWhenMin && nowMin == cachedDescribeNowMin
+                    && loc.equals(cachedDescribeLocale) && cachedDescribeStr != null) {
+                return cachedDescribeStr;
+            }
         }
         String result;
         if (now - when < DateUtils.HOUR_IN_MILLIS) {
@@ -175,10 +188,12 @@ final class LastOpened {
             }
             result = day + ", " + DateUtils.formatDateTime(ctx, when, DateUtils.FORMAT_SHOW_TIME);
         }
-        cachedDescribeWhenMin = whenMin;
-        cachedDescribeNowMin = nowMin;
-        cachedDescribeLocale = loc;
-        cachedDescribeStr = result;
+        synchronized (DESCRIBE_LOCK) {
+            cachedDescribeWhenMin = whenMin;
+            cachedDescribeNowMin = nowMin;
+            cachedDescribeLocale = loc;
+            cachedDescribeStr = result;
+        }
         return result;
     }
 

@@ -39,7 +39,7 @@ public class InputKeyService extends AccessibilityService {
     /** Stops key filtering while a game controller is connected or after a volume change; null unless gamepad_passthrough or volume_pauses_filter, and key_filter. */
     private GamepadPassthrough gamepads;
     /** The bound helper, for global actions Home's own key path asks for (RemoteKeys). */
-    static InputKeyService running;
+    static volatile InputKeyService running;
     private BroadcastReceiver unlockReceiver;
 
     static InputKeyService bound() {
@@ -104,6 +104,7 @@ public class InputKeyService extends AccessibilityService {
     protected boolean onKeyEvent(KeyEvent event) {
         if (consumeVolumeKeys && VolumeKeys.handle(this, event)) return true;
         if (volumeHoldRepeat && VolumeKeys.handleHoldRepeat(this, event)) return true;
+        if (ButtonMapper.isCapturingKey() && !ButtonMapper.isProtectedKey(event.getKeyCode())) return false;
         if (ButtonMapper.handleKeyEvent(this, event)) return true;
         // A scancode entry is more specific than any keycode, so it goes first.
         if (RemoteKeys.handle(this, event, RemoteKeys.tap(appScancodes.get(event.getScanCode()),
@@ -128,6 +129,10 @@ public class InputKeyService extends AccessibilityService {
         if (running == this) running = null;
         if (consumeVolumeKeys || volumeHoldRepeat) VolumeKeys.stop();
         RemoteKeys.release(this);
+        if (gamepads != null) {
+            gamepads.stop();
+            gamepads = null;
+        }
         if (repairRecord) ServiceRepair.disconnected(this, getClass());
         return super.onUnbind(intent);
     }
@@ -138,8 +143,10 @@ public class InputKeyService extends AccessibilityService {
         stopWaitingForUnlock();
         if (consumeVolumeKeys || volumeHoldRepeat) VolumeKeys.stop();
         RemoteKeys.release(this);
-        if (gamepads != null) gamepads.stop();
-        if (consumeVolumeKeys) VolumeKeys.stop();
+        if (gamepads != null) {
+            gamepads.stop();
+            gamepads = null;
+        }
         super.onDestroy();
     }
 

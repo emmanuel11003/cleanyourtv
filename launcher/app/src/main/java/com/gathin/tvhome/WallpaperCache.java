@@ -6,8 +6,8 @@ import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorSpace;
-import android.util.DisplayMetrics;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -17,14 +17,16 @@ import java.util.List;
  * Compact 2-slot GPU-backed wallpaper cache (Home slot + Screensaver slot) supporting both
  * external wallpaper files and the bundled {@code R.drawable.default_wallpaper} resource.
  *
- * Pre-warming the Screensaver slot off-thread while Home is visible eliminates the multi-hop
- * decode delay when opening ClockActivity / ClockDream so Frame 1 already renders the wallpaper.
+ * Uses per-slot single-flight decoding so concurrent callers share one decode instead of allocating
+ * duplicate full-screen buffers, and prefers direct {@link Bitmap.Config#HARDWARE} decoding on
+ * unshaded 32-bit configurations to skip software staging copies on cold start.
  */
 final class WallpaperCache {
     static final int SLOT_HOME = 0;
     static final int SLOT_SCREENSAVER = 1;
 
     private static final Object LOCK = new Object();
+    private static final Object[] SLOT_LOCKS = {new Object(), new Object()};
     private static final String[] KEYS = new String[2];
     private static final Bitmap[] BITMAPS = new Bitmap[2];
 
@@ -37,10 +39,10 @@ final class WallpaperCache {
         return src + "|" + screenW + "x" + screenH + "|" + shade + "|" + cfg.name();
     }
 
-    /** Returns cached GPU bitmap for this slot or decodes synchronously (instant on cache hit). */
+    /** Returns cached GPU bitmap for this slot or decodes synchronously (single-flight per slot). */
     static Bitmap getOrDecode(int slot, Context ctx, File file, int fallbackResId,
                               int screenW, int screenH, int shade, Bitmap.Config cfg) {
-        if (ctx == null || screenW <= 0 || screenH <= 0) return null;
+        if (ctx == null || screenW <= 0 || screenH <= 0 || slot < 0 || slot >= KEYS.length) return null;
         String key = keyFor(file, fallbackResId, screenW, screenH, shade, cfg);
         synchronized (LOCK) {
             Bitmap cached = BITMAPS[slot];
@@ -48,19 +50,27 @@ final class WallpaperCache {
                 return cached;
             }
         }
-        Bitmap decoded = (file != null && file.isFile())
-                ? decodeFile(file, screenW, screenH, shade, cfg)
-                : decodeResource(ctx.getResources(), fallbackResId, screenW, screenH, shade, cfg);
-        if (decoded == null && file != null && fallbackResId != 0) {
-            decoded = decodeResource(ctx.getResources(), fallbackResId, screenW, screenH, shade, cfg);
-        }
-        if (decoded != null) {
+        synchronized (SLOT_LOCKS[slot]) {
             synchronized (LOCK) {
-                KEYS[slot] = key;
-                BITMAPS[slot] = decoded;
+                Bitmap cached = BITMAPS[slot];
+                if (key.equals(KEYS[slot]) && cached != null && !cached.isRecycled()) {
+                    return cached;
+                }
             }
+            Bitmap decoded = (file != null && file.isFile())
+                    ? decodeFile(file, screenW, screenH, shade, cfg)
+                    : decodeResource(ctx.getResources(), fallbackResId, screenW, screenH, shade, cfg);
+            if (decoded == null && file != null && fallbackResId != 0) {
+                decoded = decodeResource(ctx.getResources(), fallbackResId, screenW, screenH, shade, cfg);
+            }
+            if (decoded != null) {
+                synchronized (LOCK) {
+                    KEYS[slot] = key;
+                    BITMAPS[slot] = decoded;
+                }
+            }
+            return decoded;
         }
-        return decoded;
     }
 
     /** Releases cached wallpaper references on memory pressure or wallpaper replacement. */
@@ -115,27 +125,6 @@ final class WallpaperCache {
         return current != null ? current : available.get(0);
     }
 
-    /** Off-thread warmup so opening Screensaver renders its dimmed wallpaper on Frame 1 with 0 ms decode lag. */
-    static void prewarmScreensaver(Context ctx, Config cfg) {
-        if (ctx == null || cfg == null) return;
-        SharedPreferences choices = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
-        String bgChoice = choices.getString(Config.SCREENSAVER_BG_KEY, null);
-        boolean wantWallpaper = "wallpaper".equals(bgChoice) || (bgChoice == null && cfg.clockWallpaper);
-        if (!wantWallpaper) return;
-        final Context appCtx = ctx.getApplicationContext();
-        final int shade = cfg.clockWallpaperDim > 0 ? (cfg.clockWallpaperDim * 255 / 100) << 24 : 0;
-        final DisplayMetrics dm = appCtx.getResources().getDisplayMetrics();
-        final int[] target = WallpaperSize.targetBounds(dm.widthPixels, dm.heightPixels,
-                cfg.displayProfile.wallpaperMaxDecodeWidth, cfg.displayProfile.wallpaperMaxDecodeHeight);
-        final int w = target[0], h = target[1];
-        final Bitmap.Config wpCfg = cfg.wallpaperTrueColor ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
-        LauncherExecutors.main().postDelayed(() -> LauncherExecutors.io().execute(() -> {
-            File file = resolveScreensaverFile(appCtx, cfg);
-            getOrDecode(SLOT_SCREENSAVER, appCtx, file, R.drawable.default_wallpaper,
-                    w, h, shade, wpCfg);
-        }), 1200L);
-    }
-
     static Bitmap decodeFile(File file, int screenW, int screenH, int shade, Bitmap.Config bitmapConfig) {
         try {
             BitmapFactory.Options options = new BitmapFactory.Options();
@@ -145,18 +134,12 @@ final class WallpaperCache {
             if (width <= 0 || height <= 0) return null;
             int sample = WallpaperSize.sampleSize(width, height, screenW, screenH);
             if (!WallpaperSize.accepted(width / sample, height / sample)) return null;
-            options.inJustDecodeBounds = false;
-            options.inSampleSize = sample;
-            int[] scale = WallpaperSize.coverScale(width / sample, height / sample, screenW, screenH);
-            if (scale != null) {
-                options.inScaled = true;
-                options.inDensity = scale[0];
-                options.inTargetDensity = scale[1];
-            }
-            options.inPreferredConfig = bitmapConfig;
-            options.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB);
-            options.inMutable = shade != 0;
+            configureDecodeOptions(options, width / sample, height / sample, sample, screenW, screenH, shade, bitmapConfig);
             Bitmap decoded = BitmapFactory.decodeFile(file.getPath(), options);
+            if (decoded == null && options.inPreferredConfig == Bitmap.Config.HARDWARE) {
+                options.inPreferredConfig = bitmapConfig;
+                decoded = BitmapFactory.decodeFile(file.getPath(), options);
+            }
             return finalizeGpuBitmap(decoded, shade);
         } catch (Exception | OutOfMemoryError failure) {
             return null;
@@ -169,34 +152,56 @@ final class WallpaperCache {
         try {
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inScaled = false;
+            int sample = 1;
             if (screenW > 0 && screenH > 0) {
                 options.inJustDecodeBounds = true;
                 BitmapFactory.decodeResource(res, resId, options);
                 int w = options.outWidth, h = options.outHeight;
                 if (w > 0 && h > 0) {
-                    int sample = WallpaperSize.sampleSize(w, h, screenW, screenH);
-                    options.inSampleSize = sample;
-                    int[] scale = WallpaperSize.coverScale(w / sample, h / sample, screenW, screenH);
-                    if (scale != null) {
-                        options.inScaled = true;
-                        options.inDensity = scale[0];
-                        options.inTargetDensity = scale[1];
-                    }
+                    sample = WallpaperSize.sampleSize(w, h, screenW, screenH);
+                    configureDecodeOptions(options, w / sample, h / sample, sample, screenW, screenH, shade, bitmapConfig);
+                } else {
+                    configureDecodeOptions(options, 0, 0, 1, screenW, screenH, shade, bitmapConfig);
                 }
-                options.inJustDecodeBounds = false;
+            } else {
+                configureDecodeOptions(options, 0, 0, 1, screenW, screenH, shade, bitmapConfig);
             }
-            options.inPreferredConfig = bitmapConfig;
-            options.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB);
-            options.inMutable = shade != 0;
             Bitmap decoded = BitmapFactory.decodeResource(res, resId, options);
+            if (decoded == null && options.inPreferredConfig == Bitmap.Config.HARDWARE) {
+                options.inPreferredConfig = bitmapConfig;
+                decoded = BitmapFactory.decodeResource(res, resId, options);
+            }
             return finalizeGpuBitmap(decoded, shade);
         } catch (Exception | OutOfMemoryError failure) {
             return null;
         }
     }
 
+    private static void configureDecodeOptions(BitmapFactory.Options options, int sampledW, int sampledH, int sample,
+                                               int screenW, int screenH, int shade, Bitmap.Config bitmapConfig) {
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = sample;
+        if (sampledW > 0 && sampledH > 0 && screenW > 0 && screenH > 0) {
+            int[] scale = WallpaperSize.coverScale(sampledW, sampledH, screenW, screenH);
+            if (scale != null) {
+                options.inScaled = true;
+                options.inDensity = scale[0];
+                options.inTargetDensity = scale[1];
+            }
+        }
+        // Unshaded ARGB_8888 wallpapers decode straight into immutable GPU GraphicBuffers on API 26+,
+        // skipping an 8-33 MiB software allocation and synchronous CPU->GPU upload copy.
+        boolean directHardware = shade == 0 && bitmapConfig == Bitmap.Config.ARGB_8888;
+        options.inPreferredConfig = directHardware ? Bitmap.Config.HARDWARE : bitmapConfig;
+        options.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB);
+        options.inMutable = shade != 0 && !directHardware;
+    }
+
     private static Bitmap finalizeGpuBitmap(Bitmap decoded, int shade) {
         if (decoded == null) return null;
+        if (decoded.getConfig() == Bitmap.Config.HARDWARE) {
+            return decoded;
+        }
         if (shade != 0) {
             if (!decoded.isMutable()) {
                 Bitmap.Config mutableCfg = decoded.getConfig() == Bitmap.Config.RGB_565
@@ -211,8 +216,8 @@ final class WallpaperCache {
                 new Canvas(decoded).drawColor(shade);
             }
         }
-        // Opaque wallpapers never need alpha blending over the screen; dropping the alpha flag disables GL_BLEND.
-        if (shade == 0 && !decoded.hasAlpha() && decoded.getConfig() != Bitmap.Config.HARDWARE) {
+        // Opaque wallpapers never need alpha blending over the screen; dropping alpha disables GL_BLEND.
+        if (decoded.hasAlpha() && isOpaqueBitmap(decoded)) {
             decoded.setHasAlpha(false);
         }
         Bitmap gpu = decoded.copy(Bitmap.Config.HARDWARE, false);
@@ -221,5 +226,17 @@ final class WallpaperCache {
             return gpu;
         }
         return decoded;
+    }
+
+    private static boolean isOpaqueBitmap(Bitmap bmp) {
+        if (bmp.getConfig() == Bitmap.Config.RGB_565) return true;
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        if (w < 4 || h < 4) return false;
+        int mx = w / 2, my = h / 2;
+        return Color.alpha(bmp.getPixel(0, 0)) == 255
+                && Color.alpha(bmp.getPixel(w - 1, 0)) == 255
+                && Color.alpha(bmp.getPixel(0, h - 1)) == 255
+                && Color.alpha(bmp.getPixel(w - 1, h - 1)) == 255
+                && Color.alpha(bmp.getPixel(mx, my)) == 255;
     }
 }

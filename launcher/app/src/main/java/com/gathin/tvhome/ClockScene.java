@@ -3,7 +3,6 @@ package com.gathin.tvhome;
 import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -16,13 +15,10 @@ import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
-
-import androidx.dynamicanimation.animation.DynamicAnimation;
-import androidx.dynamicanimation.animation.SpringAnimation;
-import androidx.dynamicanimation.animation.SpringForce;
 import android.widget.ImageView;
 
 import java.io.File;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -54,14 +50,12 @@ final class ClockScene {
     private final MonthCalendarView calendar;
     private final View calendarDivider;
     private DitheredRadialGlowDrawable glow;
-    private SpringAnimation enterSx, enterSy, enterTy;
     private boolean started;
     private final Runnable startEnter = new Runnable() {
         @Override
         public void run() {
             if (!started) return;
             placeClock();
-            cancelEnterSprings();
             if (!Motion.animatorsEnabled()) {
                 content.animate().cancel();
                 content.setScaleX(1f);
@@ -79,17 +73,10 @@ final class ClockScene {
         }
     };
 
-    private void cancelEnterSprings() {
-        if (enterSx != null) { enterSx.cancel(); enterSx = null; }
-        if (enterSy != null) { enterSy.cancel(); enterSy = null; }
-        if (enterTy != null) { enterTy.cancel(); enterTy = null; }
-    }
     private int colorIndex;
     private int glowColor;
     /** clock_wallpaper: a picture replaced the coloured glow. */
     private boolean wallpaperShown;
-    /** clock_glow false: plain black behind the clock, whether or not a picture shows. */
-    private boolean glowOff;
     /** clock_wallpaper: the picture start() decodes, its darkening, and the resources to draw it with. */
     private File wallpaperFile;
     private int wallpaperShade;
@@ -106,6 +93,8 @@ final class ClockScene {
     private String order;
     private Map<String, Set<String>> moods;
     private String latitude, longitude;
+    private LocalDate sunDay;
+    private int[] sun;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -153,12 +142,11 @@ final class ClockScene {
     void stop() {
         started = false;
         content.removeCallbacks(startEnter);
-        cancelEnterSprings();
         handler.removeCallbacksAndMessages(null);   // the tick and any glow steps still queued
         clockRefresh.stop();
         content.animate().cancel();
         wallpaperGeneration++;   // a decode still running must not attach its picture to a stopped scene
-        if (glow != null) glow.release();
+        glow = null;
     }
 
     /**
@@ -253,19 +241,18 @@ final class ClockScene {
         int shade = wallpaperShade;
         Resources res = wallpaperRes;
         if (file == null || res == null) return;
+        final Context appCtx = content.getContext().getApplicationContext();
         DisplayMetrics dm = res.getDisplayMetrics();
         int[] target = WallpaperSize.targetBounds(dm.widthPixels, dm.heightPixels, wallpaperMaxW, wallpaperMaxH);
         final int w = target[0], h = target[1];
         final Bitmap.Config wpCfg = wallpaperConfig;
         int generation = ++wallpaperGeneration;
         LauncherExecutors.io().execute(() -> {
-            Bitmap bmp = WallpaperCache.decodeFile(file, w, h, shade, wpCfg);
+            Bitmap bmp = WallpaperCache.getOrDecode(WallpaperCache.SLOT_SCREENSAVER, appCtx, file,
+                    0, w, h, shade, wpCfg);
             if (bmp == null) return;
             handler.post(() -> {
                 if (generation != wallpaperGeneration || wallpaperShown) {
-                    if (bmp.getConfig() != Bitmap.Config.HARDWARE && !bmp.isRecycled()) {
-                        bmp.recycle();   // stopped meanwhile (or already shown): this picture was never attached
-                    }
                     return;
                 }
                 wallpaperShown = true;
@@ -295,7 +282,10 @@ final class ClockScene {
     private List<File> playable() {
         if (moods.isEmpty()) return rotation;
         LocalDateTime now = LocalDateTime.now();
-        int[] sun = WallpaperMood.sun(now.toLocalDate(), latitude, longitude, ZoneId.systemDefault());
+        if (!now.toLocalDate().equals(sunDay) || sun == null) {
+            sunDay = now.toLocalDate();
+            sun = WallpaperMood.sun(sunDay, latitude, longitude, ZoneId.systemDefault());
+        }
         return WallpaperMood.select(rotation, moods,
                 WallpaperMood.timeOfDay(now.getHour() * 60 + now.getMinute(), sun[0], sun[1]));
     }
@@ -324,7 +314,7 @@ final class ClockScene {
     }
 
     private void shiftGlow() {
-        if (wallpaperShown || glowOff || glow == null) return;
+        if (wallpaperShown || glow == null) return;
         int from = glowColor;
         colorIndex = (colorIndex + 1) % PALETTE.length;
         int to = PALETTE[colorIndex];
@@ -379,13 +369,6 @@ final class ClockScene {
             centerY = cy;
             dirty = true;
             invalidateSelf();
-        }
-
-        void release() {
-            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
-            bitmap = null;
-            pixels = null;
-            dirty = true;
         }
 
         static void renderPixels(int[] out, int w, int h, int rgb, float cx, float cy) {

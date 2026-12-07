@@ -8,11 +8,16 @@ import android.view.WindowManager;
 
 /**
  * Locks every launcher window to a constant 60 Hz display refresh rate when supported by the TV.
- * Prevents Android TV / Google TV panels from lingering in 24/25/30/50 Hz video modes or fluctuating
- * refresh rates while navigating Home, Quick Settings, Settings, or overlays.
+ * Caches mode resolution per display & active mode ID so onResume() skips repeated Display.getSupportedModes()
+ * Binder IPCs, and avoids redundant HWC mode switches when the panel is already within ~0.2 Hz of 60 Hz.
  */
 final class FrameRateLock {
     static final float TARGET_FPS = 60.0f;
+    private static final float CLOSE_ENOUGH_FPS_DELTA = 0.25f;
+
+    private static volatile int cachedDisplayId = Integer.MIN_VALUE;
+    private static volatile int cachedActiveModeId = Integer.MIN_VALUE;
+    private static volatile int cachedDesiredModeId = 0;
 
     private FrameRateLock() {
     }
@@ -54,28 +59,45 @@ final class FrameRateLock {
         Window window = activity.getWindow();
         if (window == null) return;
         try {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            if (lp == null) return;
             Display display = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                     ? activity.getDisplay()
                     : activity.getWindowManager().getDefaultDisplay();
-            WindowManager.LayoutParams lp = window.getAttributes();
-            if (lp == null) return;
 
             int desiredModeId = lp.preferredDisplayModeId;
             if (display != null) {
                 Display.Mode active = display.getMode();
-                Display.Mode[] modes = display.getSupportedModes();
-                if (active != null && modes != null && modes.length > 1) {
-                    int[] ws = new int[modes.length];
-                    int[] hs = new int[modes.length];
-                    float[] rs = new float[modes.length];
-                    for (int i = 0; i < modes.length; i++) {
-                        ws[i] = modes[i].getPhysicalWidth();
-                        hs[i] = modes[i].getPhysicalHeight();
-                        rs[i] = modes[i].getRefreshRate();
-                    }
-                    int idx = pick60HzModeIndex(active.getPhysicalWidth(), active.getPhysicalHeight(), ws, hs, rs);
-                    if (idx >= 0) {
-                        desiredModeId = modes[idx].getModeId();
+                int displayId = display.getDisplayId();
+                if (active != null) {
+                    int activeId = active.getModeId();
+                    if (displayId == cachedDisplayId && activeId == cachedActiveModeId) {
+                        desiredModeId = cachedDesiredModeId;
+                    } else if (Math.abs(active.getRefreshRate() - TARGET_FPS) <= CLOSE_ENOUGH_FPS_DELTA) {
+                        // Already locked at ~60 Hz (59.94 / 60.00 Hz); skip supportedModes IPC and avoid HWC flip.
+                        desiredModeId = 0;
+                        cachedDisplayId = displayId;
+                        cachedActiveModeId = activeId;
+                        cachedDesiredModeId = 0;
+                    } else {
+                        Display.Mode[] modes = display.getSupportedModes();
+                        int resolved = 0;
+                        if (modes != null && modes.length > 1) {
+                            int[] ws = new int[modes.length];
+                            int[] hs = new int[modes.length];
+                            float[] rs = new float[modes.length];
+                            for (int i = 0; i < modes.length; i++) {
+                                ws[i] = modes[i].getPhysicalWidth();
+                                hs[i] = modes[i].getPhysicalHeight();
+                                rs[i] = modes[i].getRefreshRate();
+                            }
+                            int idx = pick60HzModeIndex(active.getPhysicalWidth(), active.getPhysicalHeight(), ws, hs, rs);
+                            if (idx >= 0) resolved = modes[idx].getModeId();
+                        }
+                        cachedDisplayId = displayId;
+                        cachedActiveModeId = activeId;
+                        cachedDesiredModeId = resolved;
+                        desiredModeId = resolved;
                     }
                 }
             }

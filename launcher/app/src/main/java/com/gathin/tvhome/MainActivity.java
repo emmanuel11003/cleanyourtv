@@ -180,10 +180,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         @Override
         protected void entryRemoved(boolean evicted, String key, Bitmap oldValue, Bitmap newValue) {
             if (oldValue == currentHeroArt) currentHeroArt = null;
-            if (oldValue != null && oldValue != newValue && !oldValue.isRecycled()
-                    && oldValue.getConfig() != Bitmap.Config.HARDWARE) {
-                oldValue.recycle();
-            }
         }
     };
     /** The app whose artwork heroArt shows, so focusing it again only fades it back in. */
@@ -191,6 +187,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private int heroArtGen;
     private Runnable heroArtPending;
     private Runnable heroArtTransitionCleanup;
+    private ViewTreeObserver.OnPreDrawListener pendingPillsPreDraw;
     private static final long HERO_ART_DWELL_MS = 95L;
     private static final int HERO_ART_CROSSFADE_MS = 160;
     private static final String STATE_LAST_FOCUSED_KEY = "last_focused_key";
@@ -342,7 +339,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private boolean singleRow;
     /** The highlight springs past its target (config.xml, focus_overshoot); false goes straight there. */
     private boolean focusOvershoot;
-    private float animationScale;
     /** Festive skin from the theme (see Festival); applied while it is active today. */
     private Festival festival = Festival.NONE;
     private boolean festive;
@@ -587,7 +583,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // restore_key_services: after a force stop, put back the remote's accessibility helpers that Android took
         // off the list (needs WRITE_SECURE_SETTINGS, granted by build-and-install with RESTORE_KEY_SERVICES=1).
         restoreKeyServices = cfg.restoreKeyServices;
-        if (restoreKeyServices) ServiceRepair.restore(this);
+        if (restoreKeyServices) LauncherExecutors.io().execute(() -> ServiceRepair.restore(getApplicationContext()));
         settingsRevision = settingsRevision();
         applyViewInputsHandler(cfg.handleViewInputs);
         settingsKeycodes = cfg.settingsKeycodes;
@@ -773,7 +769,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             @Override
             protected void calculateExtraLayoutSpace(@NonNull RecyclerView.State state, @NonNull int[] extraLayoutSpace) {
                 super.calculateExtraLayoutSpace(state, extraLayoutSpace);
-                if (!singleRow) {
+                if (!singleRow && tilesReady) {
                     int rowRoom = Math.max(Math.round(220 * density), getHeight() / 2);
                     extraLayoutSpace[0] = Math.max(extraLayoutSpace[0], rowRoom / 2);
                     extraLayoutSpace[1] = Math.max(extraLayoutSpace[1], rowRoom);
@@ -868,6 +864,25 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // tvOS layout: push the dock row towards the bottom of the screen, leaving room for
         // rows_below_dock grid rows under it; the rest of the grid stays below until you press Down.
         int rowsBelowDock = cfg.rowsBelowDock;
+        if (dockRow) {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            int estGridW = Math.max(1, dm.widthPixels - Math.round(112 * density));
+            int estInner = Math.max(1, estGridW - grid.getPaddingLeft() - grid.getPaddingRight());
+            int estGridH = Math.max(1, dm.heightPixels - Math.round(148 * density));
+            int estTileW = AppAdapter.tileWidthPx(estInner, estGridH, COLUMNS, rowsBelowDock, cfg.dockTitle, true, density);
+            int estItemH = AppAdapter.itemHeightPx(AppAdapter.tileHeightPx(estTileW), density);
+            int estBottomRoom = rowsBelowDock == 0
+                    ? (int) ((cfg.alwaysShowNames ? 20 : -9) * density)
+                    : (int) (AppAdapter.BOTTOM_ROOM_DP * density);
+            int estPadTop = Math.max(0, estGridH - (estItemH + (int) (AppAdapter.DOCK_EXTRA_DP * density))
+                    - estItemH * rowsBelowDock - estBottomRoom);
+            if (cfg.dockTitle && rowsBelowDock > 0) {
+                estPadTop = Math.max(estPadTop, (int) (AppAdapter.TITLE_ROOM_DP * density));
+            }
+            if (estPadTop > 0 && grid.getPaddingTop() != estPadTop) {
+                grid.setPadding(grid.getPaddingLeft(), estPadTop, grid.getPaddingRight(), grid.getPaddingBottom());
+            }
+        }
         grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int w = r - l;
             int h = b - t;
@@ -888,6 +903,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             int tileH = AppAdapter.tileHeightPx(tileW);
             boolean resizedTiles = adapter.updateTileSize(tileW, tileH, inner, grid);
             if (resizedTiles) {
+                if (dockDecoration != null) dockDecoration.invalidateDockBounds();
                 glassShown = false;
                 grid.post(this::refitGlass);
             }
@@ -1074,14 +1090,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         View topBar = findViewById(R.id.topBar);
         if (topBar != null) {
-            AdaptiveGlassDrawable barGlass = new AdaptiveGlassDrawable(0xFFFFFFFF, density, 24f * density, false, false);
+            AdaptiveGlassDrawable barGlass = new AdaptiveGlassDrawable(density, 24f * density, false, false);
             barGlass.setPalette(activePalette);
             glassPills.add(barGlass);
             topBar.setBackground(barGlass);
         }
         for (View pill : new View[]{btnNowPlaying, btnSearch, btnInputs, btnWifi, btnVpn, btnLibraryTop, btnSettings, btnReorder}) {
             if (pill != null) {
-                AdaptiveGlassDrawable pillGlass = new AdaptiveGlassDrawable(0xFFFFFFFF, density, 19f * density, false, true);
+                AdaptiveGlassDrawable pillGlass = new AdaptiveGlassDrawable(density, 19f * density, false, true);
                 pillGlass.setPalette(activePalette);
                 glassPills.add(pillGlass);
                 pill.setBackground(pillGlass);
@@ -1541,7 +1557,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         restartIdleClock();
         FrameRateLock.apply(this);
-        if (restoreKeyServices) ServiceRepair.restore(this);
+        if (restoreKeyServices) LauncherExecutors.io().execute(() -> ServiceRepair.restore(getApplicationContext()));
         moduleCardController.resetPaused();
         if (grid.getAdapter() == null) grid.setAdapter(adapter);   // dropped by onTrimMemory
         switch (tileRefresh.onResume(packagesChangedSinceRebuild())) {
@@ -1572,7 +1588,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         updateGreeting();
         updatePanel();
         if (liveClockView != null) {
-            liveClockView.updateTime();
             liveClockView.startTicking();
         }
         if (adapter != null) {
@@ -1586,13 +1601,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // The network and Inputs pills keep their state while Home is in the background, and callbacks update them
         // when the network or the inputs change, so this refresh only catches anything missed. Its binder calls
         // (about 7 ms on a TCL C755, most of it WifiManager.getConnectionInfo) would hold up the first frame back
-        // on Home, so after the first resume it runs once that frame is drawn.
-        if (pillsShown) {
-            refreshPillsAfterNextDraw();
-        } else {
-            refreshPillsAfterNextDraw();
-            pillsShown = true;
-        }
+        // on Home, so run once the drawn frame finishes.
+        pillsShown = true;
+        refreshPillsAfterNextDraw();
         if (showStats) startStats();
         if (gameDay != null) gameDay.start();
         sky.update();
@@ -1811,6 +1822,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         RemoteKeys.release(this);
         cancelHoldOk();
         root.removeCallbacks(showIdleClock);
+        removePendingPillsPreDraw();
         endReorder();   // Home or another app while reordering keeps the order so far
         cancelHeroArtPending();
         wallpaperPlayer.stop();
@@ -1981,6 +1993,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         } catch (RuntimeException ignored) {
         }
         MemoryBooster.unregisterTrimHook(ramBoostHook);
+        removePendingPillsPreDraw();
         cancelHeroArtPending();
         if (heroArt != null) heroArt.setImageDrawable(null);
         heroArtCache.evictAll();
@@ -2569,8 +2582,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             int decoratedTop = item.getTop() - (int) (6 * density);
             dockDy = decoratedTop - grid.getPaddingTop();
             // A 1px mismatch used to start a scroll on every dock move. Only scroll when the row is
-            // actually off; reduced motion does it in one jump so it does not fight the highlight.
-            dockScroll = !singleRow && Math.abs(dockDy) > (int) (8 * density);
+            // actually off; snap sub-8dp offsets cleanly so TopFade releases its temporary hardware layer.
+            int snapTol = (int) (8 * density);
+            dockScroll = !singleRow && Math.abs(dockDy) > snapTol;
+            if (!singleRow && dockDy != 0 && !dockScroll) {
+                int before = grid.computeVerticalScrollOffset();
+                grid.scrollBy(0, dockDy);
+                int moved = grid.computeVerticalScrollOffset() - before;
+                y -= moved;
+                r.offset(0, -moved);
+                dockDy = 0;
+            }
         }
         float finalY = dockScroll ? y - dockDy : y;
         dockReturning = dockScroll && animations && !reducedMotion;
@@ -3070,7 +3092,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /**
      * Composites backgroundColor + optional HeroArt + optional ambient glow + optional scrim into ONE
-     * opaque 240x135 texture (PixelFormat.OPAQUE, GL_BLEND disabled), cutting full-screen overdraw 3x.
+     * opaque 128x72 texture (PixelFormat.OPAQUE, GL_BLEND disabled), cutting full-screen overdraw 3x.
      */
     private void renderSinglePassBackdrop() {
         if (!unifiedBackdrop() || backdropDrawable == null) return;
@@ -3098,9 +3120,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 c.drawBitmap(ambientMaskBmp, null, BACKDROP_RECT, backdropAmbientPaint);
             }
         }
-        if (cinematic && scrimBmp != null && !scrimBmp.isRecycled() && scrimAlpha > 0) {
-            backdropScrimPaint.setAlpha(scrimAlpha);
-            c.drawBitmap(scrimBmp, null, BACKDROP_RECT, backdropScrimPaint);
+        if (cinematic && scrimAlpha > 0) {
+            if (scrimBmp == null || scrimBmp.isRecycled()) scrimBmp = buildScrimBitmap();
+            if (scrimBmp != null && !scrimBmp.isRecycled()) {
+                backdropScrimPaint.setAlpha(scrimAlpha);
+                c.drawBitmap(scrimBmp, null, BACKDROP_RECT, backdropScrimPaint);
+            }
         }
         backdropIndex = next;
         backdropDrawable.swap(backdropBuffers[next]);
@@ -3241,7 +3266,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     /**
-     * One small 240x135 bilinear-filtered glow bitmap stretched over the screen and tinted via ColorFilter.
+     * One small 128x72 bilinear-filtered glow bitmap stretched over the screen and tinted via ColorFilter.
      * In single-pass mode, paints directly into the unified opaque backdrop without extra full-screen layers.
      */
     private void setAmbient(int color) {
@@ -3249,14 +3274,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (color == ambientColor && backdropAmbientVisible) return;
             ambientColor = color;
             backdropAmbientVisible = true;
-            QuickSettingsActivity.setLastAmbientColor(color);
             renderSinglePassBackdrop();
             return;
         }
         Drawable existing = ambient.getBackground();
         if (color == ambientColor && existing instanceof BitmapDrawable) return;
         ambientColor = color;
-        QuickSettingsActivity.setLastAmbientColor(color);
         BitmapDrawable glow = existing instanceof BitmapDrawable ? (BitmapDrawable) existing : null;
         if (glow == null) {
             int w = BACKDROP_W;
@@ -3859,7 +3882,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 continue;
             }
             TextView button = (TextView) getLayoutInflater().inflate(R.layout.top_app_button, bar, false);
-            AdaptiveGlassDrawable appPillGlass = new AdaptiveGlassDrawable(0xFFFFFFFF, density, 19f * density, false, true);
+            AdaptiveGlassDrawable appPillGlass = new AdaptiveGlassDrawable(density, 19f * density, false, true);
             appPillGlass.setPalette(activePalette);
             glassPills.add(appPillGlass);
             button.setBackground(appPillGlass);
@@ -4173,11 +4196,27 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         racePanel.setVisibility(View.VISIBLE);
     }
 
+    private void removePendingPillsPreDraw() {
+        if (pendingPillsPreDraw != null && root != null) {
+            ViewTreeObserver vto = root.getViewTreeObserver();
+            if (vto.isAlive()) vto.removeOnPreDrawListener(pendingPillsPreDraw);
+        }
+        pendingPillsPreDraw = null;
+    }
+
     private void refreshPillsAfterNextDraw() {
-        root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+        if (root == null) return;
+        removePendingPillsPreDraw();
+        final ViewTreeObserver vto = root.getViewTreeObserver();
+        if (!vto.isAlive()) return;
+        pendingPillsPreDraw = new ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
-                root.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (root != null) {
+                    ViewTreeObserver current = root.getViewTreeObserver();
+                    if (current.isAlive()) current.removeOnPreDrawListener(this);
+                }
+                if (pendingPillsPreDraw == this) pendingPillsPreDraw = null;
                 // Posted from inside the frame's traversal, so it runs after that frame is drawn. A post straight
                 // from onResume would run first: the frame is only scheduled after onResume returns.
                 handler.post(() -> {
@@ -4187,7 +4226,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 });
                 return true;
             }
-        });
+        };
+        vto.addOnPreDrawListener(pendingPillsPreDraw);
         root.invalidate();   // a resume that changes nothing on screen still draws once, so the refresh runs
     }
 

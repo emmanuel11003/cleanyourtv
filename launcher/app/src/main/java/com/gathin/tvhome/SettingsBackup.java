@@ -160,12 +160,9 @@ final class SettingsBackup {
             }
         }
 
-        SharedPreferences btnPrefs = ctx.getSharedPreferences(ButtonMapper.PREFS_NAME, Context.MODE_PRIVATE);
         JSONObject btnObj = new JSONObject();
-        for (Map.Entry<String, ?> e : btnPrefs.getAll().entrySet()) {
-            if (e.getKey() != null && e.getKey().startsWith("kc_") && e.getValue() instanceof String) {
-                btnObj.put(e.getKey(), e.getValue());
-            }
+        for (Map.Entry<Integer, String> e : ButtonMapper.snapshotMappings(ctx).entrySet()) {
+            btnObj.put("kc_" + e.getKey(), e.getValue());
         }
         root.put("button_mappings", btnObj);
 
@@ -401,8 +398,8 @@ final class SettingsBackup {
                 restoredOrder = parsed.decodedOrder.keys.size();
             }
 
-            if (parsed.hasLibrarySection) {
-                LibraryApps.replaceAll(ctx, parsed.libraryAdded, parsed.libraryRemoved);
+            if (parsed.hasLibrarySection && !LibraryApps.replaceAll(ctx, parsed.libraryAdded, parsed.libraryRemoved)) {
+                throw new IOException("Failed to write library shortcuts");
             }
 
             if (parsed.compactOverlay != null && dir != null && (dir.isDirectory() || dir.mkdirs())) {
@@ -448,11 +445,17 @@ final class SettingsBackup {
             ed.commit();
         } catch (Throwable ignored) {
         }
-        if (prevOrder != null) {
-            try {
+        try {
+            if (prevOrder != null) {
                 Order.save(Order.file(ctx), prevOrder);
-            } catch (Throwable ignored) {
+            } else {
+                File orderFile = Order.file(ctx);
+                if (orderFile != null && orderFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    orderFile.delete();
+                }
             }
+        } catch (Throwable ignored) {
         }
         if (prevLibAdded != null && prevLibRemoved != null) {
             try {
@@ -494,20 +497,27 @@ final class SettingsBackup {
         if (path == null) return null;
         String trimmed = path.trim();
         if (trimmed.isEmpty()) return null;
-        if ("none".equals(trimmed)) return "none";
+        if (WallpaperRotation.CHOICE_NONE.equals(trimmed)
+                || WallpaperRotation.CHOICE_DEFAULT.equals(trimmed)) return trimmed;
         if (trimmed.contains("..") || trimmed.indexOf('\0') >= 0) return null;
-        File f = new File(trimmed);
         try {
-            String canonical = f.getCanonicalPath();
-            boolean inAppDir = false;
             File appExt = ctx != null ? Config.dir(ctx) : null;
             File appInt = ctx != null ? ctx.getFilesDir() : null;
-            if (appExt != null && canonical.startsWith(appExt.getCanonicalPath() + File.separator)) {
-                inAppDir = true;
+            String extRoot = appExt != null ? appExt.getCanonicalPath() + File.separator : null;
+            String intRoot = appInt != null ? appInt.getCanonicalPath() + File.separator : null;
+            if (trimmed.indexOf('/') < 0 && trimmed.indexOf('\\') < 0) {
+                if (extRoot == null) return null;
+                for (File cand : new File[]{new File(new File(appExt, "wallpapers"), trimmed), new File(appExt, trimmed)}) {
+                    if (cand.getCanonicalPath().startsWith(extRoot) && cand.isFile() && cand.length() > 0) {
+                        return trimmed;
+                    }
+                }
+                return null;
             }
-            if (appInt != null && canonical.startsWith(appInt.getCanonicalPath() + File.separator)) {
-                inAppDir = true;
-            }
+            File f = new File(trimmed);
+            String canonical = f.getCanonicalPath();
+            boolean inAppDir = (extRoot != null && canonical.startsWith(extRoot))
+                    || (intRoot != null && canonical.startsWith(intRoot));
             if (!inAppDir) return null;
             return (f.isFile() && f.length() > 0) ? f.getAbsolutePath() : null;
         } catch (IOException e) {

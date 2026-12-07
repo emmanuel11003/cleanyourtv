@@ -11,6 +11,7 @@ import android.provider.Settings;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Android takes an app's accessibility services off the enabled list when the app is force-stopped (Settings, a
@@ -22,6 +23,7 @@ import java.util.Objects;
  */
 final class ServiceRepair {
     private static final String PREFS = "accessibility_helpers";
+    private static final AtomicBoolean REPAIRING = new AtomicBoolean();
 
     private ServiceRepair() {
     }
@@ -37,8 +39,11 @@ final class ServiceRepair {
     static void restore(Context context) {
         if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
                 != PackageManager.PERMISSION_GRANTED) return;
+        if (!REPAIRING.compareAndSet(false, true)) return;
+        final Context appContext = context.getApplicationContext();
+        boolean started = false;
         try {
-            ContentResolver cr = context.getContentResolver();
+            ContentResolver cr = appContext.getContentResolver();
             String list = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
             List<ComponentName> enabled = new ArrayList<>();
             if (list != null) {
@@ -48,8 +53,8 @@ final class ServiceRepair {
                 }
             }
             List<ComponentName> recorded = new ArrayList<>();
-            for (String service : prefs(context).getAll().keySet()) {
-                recorded.add(new ComponentName(context.getPackageName(), service));
+            for (String service : prefs(appContext).getAll().keySet()) {
+                recorded.add(new ComponentName(appContext.getPackageName(), service));
             }
             if (recorded.isEmpty()) return;
             // The list without our recorded helpers, then with all of them.
@@ -80,7 +85,7 @@ final class ServiceRepair {
             // that way instead of being overwritten by a snapshot.
             final String without = others.toString();
             final String with = updated.toString();
-            new Thread(() -> {
+            Thread repairThread = new Thread(() -> {
                 try {
                     if (!replaceList(cr, list, with)) return;
                     Thread.sleep(1000);
@@ -90,10 +95,17 @@ final class ServiceRepair {
                     Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1);
                 } catch (RuntimeException | InterruptedException ignored) {
                     // The setting is the system's; a refusal leaves the helper off, as before.
+                } finally {
+                    REPAIRING.set(false);
                 }
-            }, "ServiceRepair").start();
+            }, "ServiceRepair");
+            started = true;
+            repairThread.start();
         } catch (RuntimeException ignored) {
             // The setting is the system's; a refusal leaves the helper off, as before.
+            started = false;
+        } finally {
+            if (!started) REPAIRING.set(false);
         }
     }
 

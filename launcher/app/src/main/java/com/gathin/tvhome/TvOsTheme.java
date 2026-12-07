@@ -295,8 +295,17 @@ final class TvOsTheme {
             0xFFC83232, 0xFFFFD6D6
     );
 
-    private static LocalDate cachedSunDay;
-    private static int[] cachedSunTimes;
+    private static final class SunCache {
+        final LocalDate day;
+        final int[] times;
+
+        SunCache(LocalDate day, int[] times) {
+            this.day = day;
+            this.times = times;
+        }
+    }
+
+    private static volatile SunCache sunCache;
 
     private TvOsTheme() {}
 
@@ -373,24 +382,36 @@ final class TvOsTheme {
         return Math.max(1000L, nextSec * 1000L);
     }
 
+    /** Resolves sunrise/sunset minutes safely from string coordinates, falling back cleanly at polar latitudes. */
+    static int[] resolveSunMinutes(LocalDate date, String latRaw, String lonRaw, ZoneId zone) {
+        int[] fallback = new int[]{DEFAULT_SUNRISE_MIN, DEFAULT_SUNSET_MIN};
+        if (date == null || latRaw == null || lonRaw == null || zone == null) return fallback;
+        try {
+            String lat = latRaw.trim();
+            String lon = lonRaw.trim();
+            if (!lat.isEmpty() && !lon.isEmpty()) {
+                int[] computed = Sun.riseAndSet(date, Double.parseDouble(lat), Double.parseDouble(lon), zone);
+                if (computed != null && computed.length >= 2) return computed;
+            }
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
     /** Computes today's local {sunrise, sunset} in minutes from midnight (no network). */
     static int[] sunMinutes(Context ctx) {
         LocalDate today = LocalDate.now();
-        if (today.equals(cachedSunDay) && cachedSunTimes != null) return cachedSunTimes;
+        SunCache cached = sunCache;
+        if (cached != null && today.equals(cached.day)) return cached.times;
         int[] result = new int[]{DEFAULT_SUNRISE_MIN, DEFAULT_SUNSET_MIN};
         if (ctx != null) {
             try {
-                String lat = ctx.getString(R.string.latitude).trim();
-                String lon = ctx.getString(R.string.longitude).trim();
-                if (!lat.isEmpty() && !lon.isEmpty()) {
-                    result = Sun.riseAndSet(today, Double.parseDouble(lat), Double.parseDouble(lon),
-                            ZoneId.systemDefault());
-                }
+                result = resolveSunMinutes(today, ctx.getString(R.string.latitude),
+                        ctx.getString(R.string.longitude), ZoneId.systemDefault());
             } catch (Throwable ignored) {
             }
         }
-        cachedSunDay = today;
-        cachedSunTimes = result;
+        sunCache = new SunCache(today, result);
         return result;
     }
 

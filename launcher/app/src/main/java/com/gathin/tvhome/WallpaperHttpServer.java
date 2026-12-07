@@ -302,7 +302,7 @@ final class WallpaperHttpServer {
             return;
         }
         String hostHeader = headers.get("host");
-        if (hostHeader != null && !isAllowedHostHeader(hostHeader, port)) {
+        if (hostHeader == null || !isAllowedHostHeader(hostHeader, port)) {
             writeJson(out, 403, "{\"ok\":false,\"error\":\"Invalid Host header\"}");
             return;
         }
@@ -415,6 +415,14 @@ final class WallpaperHttpServer {
                 return false;
             }
 
+            String expectedPin = pin;
+            if (expectedPin == null || expectedPin.isEmpty()) {
+                writeJson(out, 503, "{\"ok\":false,\"error\":\"Pairing unavailable\"}");
+                return false;
+            }
+            String givenPin = headers.get("x-pin");
+            boolean hasPin = givenPin != null && !givenPin.trim().isEmpty();
+
             if (allowToken) {
                 String token = headers.get("x-session-token");
                 if (token != null && !token.trim().isEmpty()) {
@@ -425,43 +433,42 @@ final class WallpaperHttpServer {
                         failuresByIp.remove(ip);
                         return true;
                     }
+                    if (!hasPin) {
+                        writeJson(out, 401, "{\"ok\":false,\"error\":\"Session expired. Please re-pair with PIN.\"}");
+                        return false;
+                    }
                 }
             }
 
-            String expectedPin = pin;
-            String givenPin = headers.get("x-pin");
-            if (expectedPin != null && !expectedPin.isEmpty()) {
-                byte[] a = expectedPin.getBytes(StandardCharsets.UTF_8);
-                byte[] b = (givenPin == null ? "" : givenPin.trim()).getBytes(StandardCharsets.UTF_8);
-                if (MessageDigest.isEqual(a, b)) {
-                    failuresByIp.remove(ip);
-                    return true;
-                }
-                if (fw == null) {
-                    if (failuresByIp.size() >= MAX_TRACKED_IPS) {
-                        Iterator<String> it = failuresByIp.keySet().iterator();
-                        if (it.hasNext()) {
-                            it.next();
-                            it.remove();
-                        }
+            byte[] a = expectedPin.getBytes(StandardCharsets.UTF_8);
+            byte[] b = (givenPin == null ? "" : givenPin.trim()).getBytes(StandardCharsets.UTF_8);
+            if (MessageDigest.isEqual(a, b)) {
+                failuresByIp.remove(ip);
+                return true;
+            }
+            if (fw == null) {
+                if (failuresByIp.size() >= MAX_TRACKED_IPS) {
+                    Iterator<String> it = failuresByIp.keySet().iterator();
+                    if (it.hasNext()) {
+                        it.next();
+                        it.remove();
                     }
-                    fw = new FailureWindow();
-                    failuresByIp.put(ip, fw);
                 }
-                fw.count++;
-                if (fw.count >= MAX_FAILED_ATTEMPTS) {
-                    fw.lockedUntilMs = now + LOCKOUT_MS;
-                    fw.count = 0;
-                    writeResponse(out, 429, "application/json; charset=utf-8",
-                            "{\"ok\":false,\"error\":\"Too many failed PIN attempts. Locked for 60s\"}"
-                                    .getBytes(StandardCharsets.UTF_8),
-                            "Retry-After: 60\r\n");
-                    return false;
-                }
-                writeJson(out, 403, "{\"ok\":false,\"error\":\"Invalid pairing PIN\"}");
+                fw = new FailureWindow();
+                failuresByIp.put(ip, fw);
+            }
+            fw.count++;
+            if (fw.count >= MAX_FAILED_ATTEMPTS) {
+                fw.lockedUntilMs = now + LOCKOUT_MS;
+                fw.count = 0;
+                writeResponse(out, 429, "application/json; charset=utf-8",
+                        "{\"ok\":false,\"error\":\"Too many failed PIN attempts. Locked for 60s\"}"
+                                .getBytes(StandardCharsets.UTF_8),
+                        "Retry-After: 60\r\n");
                 return false;
             }
-            return true;
+            writeJson(out, 403, "{\"ok\":false,\"error\":\"Invalid pairing PIN\"}");
+            return false;
         }
     }
 
@@ -606,10 +613,12 @@ final class WallpaperHttpServer {
             throws IOException {
         String status = code == 200 ? "OK"
                 : code == 202 ? "Accepted"
+                : code == 401 ? "Unauthorized"
                 : code == 403 ? "Forbidden"
                 : code == 404 ? "Not Found"
                 : code == 405 ? "Method Not Allowed"
                 : code == 429 ? "Too Many Requests"
+                : code == 503 ? "Service Unavailable"
                 : "Error";
         StringBuilder sb = new StringBuilder(256);
         sb.append("HTTP/1.1 ").append(code).append(' ').append(status).append("\r\n")

@@ -125,8 +125,6 @@ final class WallpaperPlayer {
                     0, width, height, dimColor, bitmapConfig);
             if (bitmap != null) {
                 show(bitmap);
-                // The picture covers the whole screen: the root's plain colour under it is overdraw.
-                root.setBackground(null);
                 displayed = first.getName();
                 showCaption(false);
                 if (!displayed.equals(previous)) {
@@ -184,7 +182,12 @@ final class WallpaperPlayer {
     void close() {
         active = false;
         closed = true;
-        if (caption != null) caption.animate().cancel();
+        if (caption != null) {
+            caption.animate().cancel();
+            if (caption.getParent() instanceof View) {
+                ((View) caption.getParent()).animate().cancel();
+            }
+        }
     }
 
     void update() {
@@ -212,11 +215,11 @@ final class WallpaperPlayer {
         File next = selected;
         loading = true;
         LauncherExecutors.io().execute(() -> {
-            Bitmap bitmap = decode(next);
+            Bitmap bitmap = WallpaperCache.getOrDecode(WallpaperCache.SLOT_HOME, context, next,
+                    0, width, height, dimColor, bitmapConfig);
             root.post(() -> {
                 loading = false;
                 if (closed || !active) {
-                    if (bitmap != null) bitmap.recycle();
                     return;
                 }
                 if (bitmap == null) {
@@ -314,23 +317,15 @@ final class WallpaperPlayer {
         return key.toString();
     }
 
-    /** Puts a picture on screen and releases the previous one after a frame has drawn the new one. */
+    /** Puts a picture on screen; WallpaperCache owns the backing bitmap so never recycle mid-frame. */
     private void show(Bitmap bitmap) {
-        Bitmap old = current;
         current = bitmap;
-        // The wallpaper covers the whole root; avoid drawing the fallback colour under it.
-        root.setBackground(null);
-        image.setImageBitmap(bitmap);
-        if (old != null && old != bitmap) {
-            image.postDelayed(() -> {
-                if (old != null && !old.isRecycled() && old.getConfig() != Bitmap.Config.HARDWARE) {
-                    old.recycle();
-                }
-            }, 500);
+        // Skip root fallback overdraw only when the decoded bitmap (HARDWARE texture or !hasAlpha()) is opaque.
+        if (bitmap.getConfig() == Bitmap.Config.HARDWARE || !bitmap.hasAlpha()) {
+            root.setBackground(null);
+        } else {
+            root.setBackgroundColor(backgroundColor);
         }
-    }
-
-    private Bitmap decode(File file) {
-        return WallpaperCache.decodeFile(file, this.width, this.height, dimColor, bitmapConfig);
+        image.setImageBitmap(bitmap);
     }
 }
