@@ -259,12 +259,13 @@ final class RamManagerDialog {
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
 
         final boolean[] busy = {false};
+        final Context appCtx = ctx.getApplicationContext();
         boostBtn.setOnClickListener(v -> {
             if (busy[0]) return;
             busy[0] = true;
             boostBtn.setText(R.string.boost_ram_running);
             LauncherExecutors.io().execute(() -> {
-                MemoryBooster.BoostResult res = MemoryBooster.boost(ctx);
+                MemoryBooster.BoostResult res = MemoryBooster.boost(appCtx);
                 LauncherExecutors.main().post(() -> {
                     busy[0] = false;
                     if (!hostAlive(ctx) || !dialog.isShowing()) return;
@@ -278,14 +279,16 @@ final class RamManagerDialog {
         });
 
         // Populate recent / background apps asynchronously
+        final int rowIconSide = Math.max(24, dp(d, 28));
         LauncherExecutors.io().execute(() -> {
-            MemoryBooster.Snapshot snap = MemoryBooster.readSnapshot(ctx);
-            List<MemoryBooster.RecentApp> apps = MemoryBooster.recentHeavyApps(ctx, 12);
-            PackageManager pm = ctx.getPackageManager();
+            MemoryBooster.Snapshot snap = MemoryBooster.readSnapshot(appCtx);
+            List<MemoryBooster.RecentApp> apps = MemoryBooster.recentHeavyApps(appCtx, 12);
+            PackageManager pm = appCtx.getPackageManager();
             Drawable[] icons = new Drawable[apps.size()];
             for (int i = 0; i < apps.size(); i++) {
                 try {
-                    icons[i] = pm.getApplicationIcon(apps.get(i).packageName);
+                    icons[i] = AppAdapter.optimizeDrawable(appCtx,
+                            pm.getApplicationIcon(apps.get(i).packageName), rowIconSide, rowIconSide);
                 } catch (Throwable ignored) {
                 }
             }

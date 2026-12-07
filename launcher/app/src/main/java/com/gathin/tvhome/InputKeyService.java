@@ -34,6 +34,8 @@ public class InputKeyService extends AccessibilityService {
     private boolean repairRecord;
     /** consume_volume_keys: Volume Up/Down go to VolumeKeys instead of on to the firmware. */
     private boolean consumeVolumeKeys;
+    /** volume_hold_repeat: short taps keep +/-1, held Volume Up/Down repeats smoothly via VolumeKeys. */
+    private boolean volumeHoldRepeat;
     /** Stops key filtering while a game controller is connected or after a volume change; null unless gamepad_passthrough or volume_pauses_filter, and key_filter. */
     private GamepadPassthrough gamepads;
     /** The bound helper, for global actions Home's own key path asks for (RemoteKeys). */
@@ -75,7 +77,8 @@ public class InputKeyService extends AccessibilityService {
         if (repairRecord) ServiceRepair.connected(this, getClass());
         inputKeycodes = config.inputKeycodes;
         consumeVolumeKeys = config.consumeVolumeKeys;
-        if (!consumeVolumeKeys) VolumeKeys.stop();
+        volumeHoldRepeat = config.volumeHoldRepeat;
+        if (!consumeVolumeKeys && !volumeHoldRepeat) VolumeKeys.stop();
         appKeys = RemoteKeys.parseAppKeys(config.appKeys);
         appScancodes = RemoteKeys.parseAppScancodes(config.appKeys);
         RemoteKeys.applyKeyFilter(this, config.keyFilter);
@@ -100,6 +103,7 @@ public class InputKeyService extends AccessibilityService {
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
         if (consumeVolumeKeys && VolumeKeys.handle(this, event)) return true;
+        if (volumeHoldRepeat && VolumeKeys.handleHoldRepeat(this, event)) return true;
         if (ButtonMapper.handleKeyEvent(this, event)) return true;
         // A scancode entry is more specific than any keycode, so it goes first.
         if (RemoteKeys.handle(this, event, RemoteKeys.tap(appScancodes.get(event.getScanCode()),
@@ -121,6 +125,8 @@ public class InputKeyService extends AccessibilityService {
     /** Unbound by Android: the user turned the helper off, so Home doesn't put it back (ServiceRepair). */
     @Override
     public boolean onUnbind(Intent intent) {
+        if (running == this) running = null;
+        if (consumeVolumeKeys || volumeHoldRepeat) VolumeKeys.stop();
         RemoteKeys.release(this);
         if (repairRecord) ServiceRepair.disconnected(this, getClass());
         return super.onUnbind(intent);
@@ -130,6 +136,7 @@ public class InputKeyService extends AccessibilityService {
     public void onDestroy() {
         if (running == this) running = null;
         stopWaitingForUnlock();
+        if (consumeVolumeKeys || volumeHoldRepeat) VolumeKeys.stop();
         RemoteKeys.release(this);
         if (gamepads != null) gamepads.stop();
         if (consumeVolumeKeys) VolumeKeys.stop();

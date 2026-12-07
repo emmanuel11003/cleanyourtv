@@ -43,6 +43,7 @@ Parameters are read out of the scripts themselves (`param( ... )`), so a script 
 parameter fails the pages that still pass the old one instead of letting them go stale.
 Run from the repository root: python3 -m unittest discover -s tests -v
 """
+import os
 import re
 import tempfile
 import unittest
@@ -54,7 +55,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # screenshots, notes, traces and bench results, plus their ADB key - the folders .gitignore keeps out of
 # a checkout. tests/test_walks_skip_ignored_folders.py holds every walker to that list.
 SKIP_DIRS = {".git", "venv", "node_modules", "build", ".gradle", "__pycache__", "shots", "backup", "work",
-             "traces", "bench-results", "adbkey"}
+             "traces", "bench-results", "adbkey", "graphify-out", "cleanyourtv-app", "tv-launcher"}
 
 SCRIPT_RE = re.compile(r"([A-Za-z0-9_.\\/-]+\.ps1)\b")
 # The shell twin, named in a page: `launcher/build-and-install.sh`, `tools\disable.sh`.
@@ -304,12 +305,14 @@ def problems(text):
 
 
 def importable_files():
-    for path in sorted(ROOT.rglob("*")):
-        if path.suffix not in {".md", ".txt", ".sh", ".ps1"} or not path.is_file():
-            continue
-        if SKIP_DIRS & set(path.relative_to(ROOT).parts):
-            continue
-        yield path
+    for directory, subdirectories, files in os.walk(ROOT):
+        subdirectories[:] = sorted(d for d in subdirectories if d not in SKIP_DIRS)
+        for name in sorted(files):
+            if name.endswith((".md", ".txt", ".sh", ".ps1")):
+                yield Path(directory) / name
+
+
+_REPO_BARE_CACHE = None
 
 
 def resolve_in_repo(token, root=None):
@@ -323,13 +326,30 @@ def resolve_in_repo(token, root=None):
     checks the repository out under `/home/runner/work/...`, where an ancestor folder is called `work`
     and every file would otherwise be pruned as a person's own note.
     """
+    global _REPO_BARE_CACHE
+    use_cache = root is None
     root = ROOT if root is None else root
     cleaned = token.replace("\\", "/").lstrip("./")
     if "/" in cleaned:
         path = root / cleaned
         return [path.read_text(encoding="utf-8-sig", errors="replace")] if path.is_file() else []
-    found = [p for p in root.rglob(cleaned)
-             if p.is_file() and not SKIP_DIRS & set(p.relative_to(root).parts)]
+    if use_cache:
+        if _REPO_BARE_CACHE is None:
+            by_name = {}
+            for directory, subdirectories, files in os.walk(root):
+                subdirectories[:] = sorted(d for d in subdirectories if d not in SKIP_DIRS)
+                for fname in sorted(files):
+                    if fname.endswith((".ps1", ".sh")):
+                        by_name.setdefault(fname, []).append(
+                            (Path(directory) / fname).read_text(encoding="utf-8-sig", errors="replace")
+                        )
+            _REPO_BARE_CACHE = by_name
+        return _REPO_BARE_CACHE.get(cleaned, [])
+    found = []
+    for directory, subdirectories, files in os.walk(root):
+        subdirectories[:] = sorted(d for d in subdirectories if d not in SKIP_DIRS)
+        if cleaned in files:
+            found.append(Path(directory) / cleaned)
     return [p.read_text(encoding="utf-8-sig", errors="replace") for p in found]
 
 

@@ -61,6 +61,8 @@ public class HomeKeyService extends AccessibilityService {
     private boolean settingsClearTask;
     /** consume_volume_keys: Volume Up/Down go to VolumeKeys instead of on to the firmware. */
     private boolean consumeVolumeKeys;
+    /** volume_hold_repeat: short taps keep +/-1, held Volume Up/Down repeats smoothly via VolumeKeys. */
+    private boolean volumeHoldRepeat;
     /** app_keys, the same maps InputKeyService reads, for setups that run only this service. */
     private Map<Integer, String> appKeys = Collections.emptyMap();
     private Map<Integer, String> appScancodes = Collections.emptyMap();
@@ -155,7 +157,7 @@ public class HomeKeyService extends AccessibilityService {
             standbyExit = null;
         }
         if (gamepads != null) gamepads.stop();
-        if (consumeVolumeKeys) VolumeKeys.stop();
+        if (consumeVolumeKeys || volumeHoldRepeat) VolumeKeys.stop();
         super.onDestroy();
     }
 
@@ -200,7 +202,8 @@ public class HomeKeyService extends AccessibilityService {
         settingsPanel = config.settingsKeyPanel;
         settingsClearTask = config.settingsKeyClearTask;
         consumeVolumeKeys = config.consumeVolumeKeys;
-        if (!consumeVolumeKeys) VolumeKeys.stop();
+        volumeHoldRepeat = config.volumeHoldRepeat;
+        if (!consumeVolumeKeys && !volumeHoldRepeat) VolumeKeys.stop();
         appKeys = RemoteKeys.parseAppKeys(config.appKeys);
         appScancodes = RemoteKeys.parseAppScancodes(config.appKeys);
         RemoteKeys.applyKeyFilter(this, config.keyFilter);
@@ -231,18 +234,24 @@ public class HomeKeyService extends AccessibilityService {
             } catch (RuntimeException ignored) {
             }
             screenOnReceiver = null;
-            handler.removeCallbacks(this::homeAtPowerOn);
+            handler.removeCallbacks(powerOnHomeTask);
             powerOnUntil = 0;
         }
         // home_key_service.xml subscribes to no events, so the redirects ask for window changes only when one is on.
         AccessibilityServiceInfo info = getServiceInfo();
-        if (info != null && (!stockHome.isEmpty() || !powerOnLiveTv.isEmpty() || watchFront)) {
-            info.eventTypes |= AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
-            // setServiceInfo() rewrites flags and drops the XML's flagRequestFilterKeyEvents, so a
-            // key_filter build that also uses a window-watching redirect loses key filtering (gear/app
-            // keys stop reaching the helper). Re-assert the filter flag here when key_filter is on.
-            if (config.keyFilter) info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
-            setServiceInfo(info);
+        if (info != null) {
+            boolean needWindowEvents = !stockHome.isEmpty() || !powerOnLiveTv.isEmpty() || watchFront;
+            int desiredEvents = needWindowEvents
+                    ? (info.eventTypes | AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+                    : (info.eventTypes & ~AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+            int desiredFlags = config.keyFilter
+                    ? (info.flags | AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS)
+                    : (info.flags & ~AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS);
+            if (desiredEvents != info.eventTypes || desiredFlags != info.flags) {
+                info.eventTypes = desiredEvents;
+                info.flags = desiredFlags;
+                setServiceInfo(info);
+            }
         }
         if (!stockHome.isEmpty() || !powerOnLiveTv.isEmpty()) probeAtBoot();
         armStandbyExit();
@@ -281,6 +290,7 @@ public class HomeKeyService extends AccessibilityService {
             powerOnUntil = 0;
         }
         if (consumeVolumeKeys && VolumeKeys.handle(this, event)) return true;
+        if (volumeHoldRepeat && VolumeKeys.handleHoldRepeat(this, event)) return true;
         if (ButtonMapper.handleKeyEvent(this, event)) return true;
         // A scancode entry is more specific than any keycode, so it goes first.
         if (RemoteKeys.handle(this, event, inFront(appScancodes, frontAppScancodes, event.getScanCode()),
@@ -332,6 +342,9 @@ public class HomeKeyService extends AccessibilityService {
     /** Unbound by Android: the user turned the helper off, so Home doesn't put it back (ServiceRepair). */
     @Override
     public boolean onUnbind(Intent intent) {
+        if (running == this) running = null;
+        handler.removeCallbacks(powerOnHomeTask);
+        if (consumeVolumeKeys || volumeHoldRepeat) VolumeKeys.stop();
         RemoteKeys.release(this);
         if (repairRecord && !steppingOut) ServiceRepair.disconnected(this, getClass());
         return super.onUnbind(intent);
@@ -369,13 +382,13 @@ public class HomeKeyService extends AccessibilityService {
         if (screenOnReceiver != null) return;
         if (SystemClock.elapsedRealtime() < BOOT_WINDOW_MS) {
             powerOnUntil = BOOT_WINDOW_MS;
-            if (powerOnAlways) handler.postDelayed(this::homeAtPowerOn, POWER_ON_ALWAYS_DELAY_MS);
+            if (powerOnAlways) handler.postDelayed(powerOnHomeTask, POWER_ON_ALWAYS_DELAY_MS);
         }
         screenOnReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
                 powerOnUntil = SystemClock.elapsedRealtime() + SCREEN_ON_WINDOW_MS;
-                if (powerOnAlways) handler.postDelayed(HomeKeyService.this::homeAtPowerOn, POWER_ON_ALWAYS_DELAY_MS);
+                if (powerOnAlways) handler.postDelayed(powerOnHomeTask, POWER_ON_ALWAYS_DELAY_MS);
             }
         };
         registerReceiver(screenOnReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON));
@@ -441,6 +454,7 @@ public class HomeKeyService extends AccessibilityService {
     /** Lets the system see the key, so a long press still does what the firmware gives it. */
     private static final long HOME_KEY_DELAY_MS = 250;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable powerOnHomeTask = this::homeAtPowerOn;
 
     /** stock_home_redirect on the Home key: when the stock home is already on screen (it came up at boot, before
      *  Android bound this service), Home brings it up again with no window change, so the redirect above never

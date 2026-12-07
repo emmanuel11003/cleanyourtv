@@ -8,16 +8,23 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.BitmapFactory;
 import android.os.Binder;
 import android.os.IBinder;
+import android.util.DisplayMetrics;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.security.SecureRandom;
 import java.util.Locale;
 
 /**
  * On-demand foreground service hosting the built-in local Wi-Fi Wallpaper & Backup Sync server.
- * Consumes 0% CPU and opens no port when stopped.
+ * Consumes 0% CPU and opens no port when stopped, enforces session-scoped 6-digit PINs,
+ * shuts down automatically after 5 minutes of inactivity, and requires TV-side confirmation
+ * before applying remote settings backups.
  */
 public final class WallpaperSyncService extends Service {
     static final String ACTION_STATE_CHANGED = "com.gathin.tvhome.SYNC_STATE_CHANGED";
@@ -25,17 +32,36 @@ public final class WallpaperSyncService extends Service {
     private static final String CHANNEL_ID = "tvhome_wifi_sync";
     private static final int NOTIF_ID = 4102;
     private static final int DEFAULT_PORT = 8765;
-    private static final String PREFS = "wallpaper_sync";
-    private static final String KEY_PIN = "pairing_pin";
+    private static final int MAX_RAW_DIMENSION = 16384;
+    private static final long MAX_DECODED_MEMORY_BYTES = 48L * 1024L * 1024L;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    static final class PendingRestore {
+        final String json;
+        final int settingCount;
+        final int orderCount;
+        final long receivedAtMs;
+
+        PendingRestore(String json, int settingCount, int orderCount, long receivedAtMs) {
+            this.json = json;
+            this.settingCount = settingCount;
+            this.orderCount = orderCount;
+            this.receivedAtMs = receivedAtMs;
+        }
+    }
 
     private final IBinder binder = new LocalBinder();
     private static volatile WallpaperSyncService activeInstance;
+    private static volatile String sessionPin;
     private WallpaperHttpServer server;
+    private volatile PendingRestore pendingRestore;
+    private volatile String lastRestoreState = "";
 
     static boolean isRunningNow() {
         WallpaperSyncService inst = activeInstance;
         return inst != null && inst.isRunning();
     }
+
     private String currentPin;
     private String lastError;
 
@@ -81,15 +107,19 @@ public final class WallpaperSyncService extends Service {
 
     @Override
     public void onDestroy() {
-        stopServerInternal(false);
+        stopServerInternal(false, false);
         super.onDestroy();
     }
 
     synchronized void startServer() {
         if (server != null && server.isRunning()) return;
         lastError = null;
-        currentPin = loadOrCreatePin(this);
-        WallpaperHttpServer s = new WallpaperHttpServer(new DirectHandler(), currentPin);
+        pendingRestore = null;
+        lastRestoreState = "";
+        currentPin = generateSessionPin();
+        sessionPin = currentPin;
+        WallpaperHttpServer s = new WallpaperHttpServer(new DirectHandler(), currentPin,
+                () -> LauncherExecutors.main().post(() -> handleInactivityTimeout()));
         try {
             int port = s.start(DEFAULT_PORT);
             server = s;
@@ -102,24 +132,35 @@ public final class WallpaperSyncService extends Service {
                 s.stop();
                 server = null;
                 if (activeInstance == this) activeInstance = null;
-                lastError = e.getMessage();
+                lastError = "Unable to start foreground service";
             }
         } catch (IOException e) {
-            lastError = e.getMessage();
+            lastError = "Could not bind local sync port";
             server = null;
             if (activeInstance == this) activeInstance = null;
         }
         notifyUi();
     }
 
-    synchronized void stopServer() {
-        stopServerInternal(true);
+    private void handleInactivityTimeout() {
+        lastError = getString(R.string.sync_timeout_stopped);
+        stopServerInternal(true, true);
     }
 
-    private synchronized void stopServerInternal(boolean stopService) {
+    synchronized void stopServer() {
+        lastError = null;
+        stopServerInternal(true, true);
+    }
+
+    private synchronized void stopServerInternal(boolean stopService, boolean clearSessionCreds) {
         if (server != null) {
             server.stop();
             server = null;
+        }
+        if (clearSessionCreds) {
+            sessionPin = null;
+            currentPin = null;
+            pendingRestore = null;
         }
         if (activeInstance == this) activeInstance = null;
         stopForeground(STOP_FOREGROUND_REMOVE);
@@ -136,12 +177,15 @@ public final class WallpaperSyncService extends Service {
     }
 
     synchronized String getPin() {
+        if (currentPin == null || currentPin.length() < 6) {
+            currentPin = loadOrCreatePin(this);
+        }
         return currentPin;
     }
 
     synchronized String rotatePin() {
-        currentPin = generatePin();
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_PIN, currentPin).apply();
+        currentPin = generateSessionPin();
+        sessionPin = currentPin;
         if (server != null) server.setPin(currentPin);
         notifyUi();
         return currentPin;
@@ -150,8 +194,8 @@ public final class WallpaperSyncService extends Service {
     static String rotatePinNow(Context ctx) {
         WallpaperSyncService inst = activeInstance;
         if (inst != null) return inst.rotatePin();
-        String pin = generatePin();
-        ctx.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_PIN, pin).apply();
+        String pin = generateSessionPin();
+        sessionPin = pin;
         return pin;
     }
 
@@ -159,6 +203,36 @@ public final class WallpaperSyncService extends Service {
         WallpaperSyncService inst = activeInstance;
         if (inst != null) return inst.getPin();
         return loadOrCreatePin(ctx);
+    }
+
+    PendingRestore getPendingRestore() {
+        return pendingRestore;
+    }
+
+    synchronized SettingsBackup.Summary confirmPendingRestore() {
+        PendingRestore pr = pendingRestore;
+        pendingRestore = null;
+        if (pr == null) {
+            notifyUi();
+            return new SettingsBackup.Summary(false, null, 0, 0, "No pending restore");
+        }
+        SettingsBackup.Summary res = SettingsBackup.importJson(this, pr.json);
+        if (res.ok) {
+            lastRestoreState = "confirmed";
+            HomeKeyService.reloadConfigFromHost();
+            InputKeyService.reloadConfigFromHost();
+            notifyLauncher(this);
+        } else {
+            lastRestoreState = "failed";
+        }
+        notifyUi();
+        return res;
+    }
+
+    synchronized void declinePendingRestore() {
+        pendingRestore = null;
+        lastRestoreState = "declined";
+        notifyUi();
     }
 
     synchronized String getLastError() {
@@ -196,23 +270,25 @@ public final class WallpaperSyncService extends Service {
     }
 
     static String loadOrCreatePin(Context ctx) {
-        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, MODE_PRIVATE);
-        String existing = prefs.getString(KEY_PIN, "");
-        if (existing.length() == 4) return existing;
-        String pin = generatePin();
-        prefs.edit().putString(KEY_PIN, pin).apply();
+        String existing = sessionPin;
+        if (existing != null && existing.length() == 6) return existing;
+        String pin = generateSessionPin();
+        sessionPin = pin;
         return pin;
     }
 
-    private static String generatePin() {
-        return String.format(Locale.ROOT, "%04d", new SecureRandom().nextInt(10_000));
+    static String generateSessionPin() {
+        return String.format(Locale.ROOT, "%06d", SECURE_RANDOM.nextInt(1_000_000));
     }
 
     private final class DirectHandler implements WallpaperHttpServer.Handler {
         @Override
         public String statusJson() {
             boolean[] st = WallpaperSyncService.directStatus(WallpaperSyncService.this);
-            return "{\"ok\":true,\"bridgeAvailable\":true,\"homeSet\":" + st[0] + ",\"screensaverSet\":" + st[1] + "}";
+            String pendingState = pendingRestore != null ? "pending" : lastRestoreState;
+            return "{\"ok\":true,\"bridgeAvailable\":true,\"homeSet\":" + st[0]
+                    + ",\"screensaverSet\":" + st[1]
+                    + ",\"restoreState\":\"" + pendingState + "\"}";
         }
 
         @Override
@@ -229,7 +305,7 @@ public final class WallpaperSyncService extends Service {
             }
             notifyUi();
             return ok ? WallpaperHttpServer.Result.success()
-                    : WallpaperHttpServer.Result.fail(500, "Could not save wallpaper");
+                    : WallpaperHttpServer.Result.fail(400, "Invalid image dimensions or storage error");
         }
 
         @Override
@@ -257,13 +333,15 @@ public final class WallpaperSyncService extends Service {
 
         @Override
         public WallpaperHttpServer.Result importBackupJson(String json) {
-            SettingsBackup.Summary s = SettingsBackup.importJson(WallpaperSyncService.this, json);
-            if (s.ok) {
-                notifyLauncher(WallpaperSyncService.this);
-                notifyUi();
-                return WallpaperHttpServer.Result.success();
+            SettingsBackup.Summary validated = SettingsBackup.validatePayload(WallpaperSyncService.this, json);
+            if (!validated.ok) {
+                return WallpaperHttpServer.Result.fail(400, validated.error);
             }
-            return WallpaperHttpServer.Result.fail(400, s.error);
+            pendingRestore = new PendingRestore(
+                    json, validated.settingCount, validated.orderCount, System.currentTimeMillis());
+            lastRestoreState = "pending";
+            notifyUi();
+            return WallpaperHttpServer.Result.pendingConfirmation();
         }
     }
 
@@ -280,20 +358,49 @@ public final class WallpaperSyncService extends Service {
         return null;
     }
 
-    private static java.io.File resolveStorageDir(Context ctx) {
-        java.io.File dir = Config.dir(ctx);
+    private static File resolveStorageDir(Context ctx) {
+        File dir = Config.dir(ctx);
         if (dir != null && (dir.isDirectory() || dir.mkdirs())) return dir;
-        java.io.File internal = ctx.getFilesDir();
+        File internal = ctx.getFilesDir();
         if (internal != null && !internal.isDirectory()) internal.mkdirs();
         return internal;
     }
 
+    /** Validates image file header bytes, raw dimensions, sampled dimensions, and estimated decode memory. */
+    static boolean isSafeImageFile(Context ctx, File file) {
+        if (ctx == null || file == null || !file.isFile() || file.length() <= 0 || file.length() > MAX_BYTES) {
+            return false;
+        }
+        byte[] head = new byte[24];
+        try (FileInputStream in = new FileInputStream(file)) {
+            int n = in.read(head);
+            if (!WallpaperHttpServer.isSupportedImageHeader(head, Math.max(0, n))) {
+                return false;
+            }
+        } catch (IOException e) {
+            return false;
+        }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getPath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0
+                || bounds.outWidth > MAX_RAW_DIMENSION || bounds.outHeight > MAX_RAW_DIMENSION) {
+            return false;
+        }
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        int sample = WallpaperSize.sampleSize(bounds.outWidth, bounds.outHeight, dm.widthPixels, dm.heightPixels);
+        int sampledW = Math.max(1, bounds.outWidth / sample);
+        int sampledH = Math.max(1, bounds.outHeight / sample);
+        long decodedBytes = (long) sampledW * sampledH * 4L;
+        return decodedBytes <= MAX_DECODED_MEMORY_BYTES && WallpaperSize.accepted(sampledW, sampledH);
+    }
+
     static boolean[] directStatus(Context ctx) {
-        android.content.SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
+        SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
         String homePath = prefs.getString(Config.WALLPAPER_CHOICE_KEY, null);
         String ssPath = prefs.getString(Config.SCREENSAVER_WALLPAPER_KEY, null);
-        java.io.File homeFile = homePath != null && !"none".equals(homePath) ? new java.io.File(homePath) : null;
-        java.io.File ssFile = ssPath != null ? new java.io.File(ssPath) : null;
+        File homeFile = homePath != null && !"none".equals(homePath) ? new File(homePath) : null;
+        File ssFile = ssPath != null ? new File(ssPath) : null;
         return new boolean[]{
                 homeFile != null && homeFile.isFile() && homeFile.length() > 0,
                 ssFile != null && ssFile.isFile() && ssFile.length() > 0
@@ -302,7 +409,7 @@ public final class WallpaperSyncService extends Service {
 
     static final Object FILE_LOCK = new Object();
 
-    static void removeAlternateCustomFile(Context ctx, boolean isScreensaver, java.io.File keep) {
+    static void removeAlternateCustomFile(Context ctx, boolean isScreensaver, File keep) {
         if (ctx == null) return;
         String[] names = isScreensaver
                 ? new String[]{SCREENSAVER_FILE, "custom_screensaver_wallpaper.jpg"}
@@ -311,23 +418,24 @@ public final class WallpaperSyncService extends Service {
         if (keep != null) {
             try {
                 keepPath = keep.getCanonicalPath();
-            } catch (java.io.IOException e) {
+            } catch (IOException e) {
                 keepPath = keep.getAbsolutePath();
             }
         }
         synchronized (FILE_LOCK) {
-            for (java.io.File root : new java.io.File[]{Config.dir(ctx), ctx.getFilesDir()}) {
+            for (File root : new File[]{Config.dir(ctx), ctx.getFilesDir()}) {
                 if (root == null) continue;
                 for (String n : names) {
-                    java.io.File candidate = new java.io.File(root, n);
+                    File candidate = new File(root, n);
                     if (!candidate.exists()) continue;
                     String candPath;
                     try {
                         candPath = candidate.getCanonicalPath();
-                    } catch (java.io.IOException e) {
+                    } catch (IOException e) {
                         candPath = candidate.getAbsolutePath();
                     }
                     if (keepPath != null && keepPath.equals(candPath)) continue;
+                    //noinspection ResultOfMethodCallIgnored
                     candidate.delete();
                 }
             }
@@ -340,38 +448,38 @@ public final class WallpaperSyncService extends Service {
             if (ctx == null || name == null || imageBytes == null || imageBytes.length == 0 || imageBytes.length > MAX_BYTES) {
                 return false;
             }
-            java.io.File dir = resolveStorageDir(ctx);
+            if (!WallpaperHttpServer.isSupportedImageHeader(imageBytes, imageBytes.length)) {
+                return false;
+            }
+            File dir = resolveStorageDir(ctx);
             if (dir == null) return false;
-            java.io.File tmp = new java.io.File(dir, name + ".tmp");
-            try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+            File tmp = new File(dir, name + ".tmp");
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
                 out.write(imageBytes);
                 out.flush();
-            } catch (java.io.IOException e) {
+            } catch (IOException e) {
+                //noinspection ResultOfMethodCallIgnored
                 if (tmp.exists()) tmp.delete();
                 return false;
             }
-            java.io.File dest = new java.io.File(dir, name);
-            android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            android.graphics.BitmapFactory.decodeFile(tmp.getPath(), bounds);
-            android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
-            int sample = WallpaperSize.sampleSize(bounds.outWidth, bounds.outHeight, dm.widthPixels, dm.heightPixels);
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0
-                    || !WallpaperSize.accepted(bounds.outWidth / sample, bounds.outHeight / sample)) {
+            if (!isSafeImageFile(ctx, tmp)) {
+                //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
                 return false;
             }
+            File dest = new File(dir, name);
             boolean moved = tmp.renameTo(dest);
             if (!moved && dest.exists() && dest.delete()) {
                 moved = tmp.renameTo(dest);
             }
             if (!moved) {
+                //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
                 return false;
             }
             removeAlternateCustomFile(ctx, !TARGET_HOME.equals(target), dest);
-            android.content.SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
-            android.content.SharedPreferences.Editor ed = prefs.edit();
+            SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
+            SharedPreferences.Editor ed = prefs.edit();
             if (TARGET_HOME.equals(target)) {
                 ed.putString(Config.WALLPAPER_CHOICE_KEY, dest.getAbsolutePath())
                         .remove("prev_wallpaper_choice");
@@ -391,15 +499,17 @@ public final class WallpaperSyncService extends Service {
     static boolean directClear(Context ctx, String target) {
         synchronized (FILE_LOCK) {
             String name = fileNameFor(target);
-            java.io.File dir = ctx == null ? null : resolveStorageDir(ctx);
+            File dir = ctx == null ? null : resolveStorageDir(ctx);
             if (name == null || dir == null) return false;
-            java.io.File tmp = new java.io.File(dir, name + ".tmp");
-            java.io.File dest = new java.io.File(dir, name);
+            File tmp = new File(dir, name + ".tmp");
+            File dest = new File(dir, name);
+            //noinspection ResultOfMethodCallIgnored
             if (tmp.exists()) tmp.delete();
+            //noinspection ResultOfMethodCallIgnored
             if (dest.exists()) dest.delete();
             removeAlternateCustomFile(ctx, !TARGET_HOME.equals(target), null);
-            android.content.SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
-            android.content.SharedPreferences.Editor ed = prefs.edit();
+            SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
+            SharedPreferences.Editor ed = prefs.edit();
             if (TARGET_HOME.equals(target)) {
                 ed.remove(Config.WALLPAPER_CHOICE_KEY);
                 ed.remove("prev_wallpaper_choice");

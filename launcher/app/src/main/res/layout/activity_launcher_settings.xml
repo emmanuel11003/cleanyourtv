@@ -1,19 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/settingsRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FF081827"
+    android:baselineAligned="false"
     android:clipChildren="false"
-    android:clipToPadding="false">
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:baselineAligned="false"
-        android:clipChildren="false"
-        android:clipToPadding="false"
-        android:orientation="horizontal">
+    android:clipToPadding="false"
+    android:orientation="horizontal">
 
         <!-- Left half: CleanYourTV hardware showcase on Root, contextual icon/summary on Submenus,
              and wallpaper preview strictly when inside Wallpaper pickers. -->
@@ -175,5 +168,4 @@
                     android:paddingBottom="16dp" />
             </ScrollView>
         </LinearLayout>
-    </LinearLayout>
-</FrameLayout>
+</LinearLayout>

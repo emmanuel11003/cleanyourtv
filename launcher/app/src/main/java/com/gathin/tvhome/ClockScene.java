@@ -176,19 +176,6 @@ final class ClockScene {
             calendarDivider.setVisibility(showCalendar ? View.VISIBLE : View.GONE);
         }
 
-        String bgChoice = choices.getString(Config.SCREENSAVER_BG_KEY, null);
-        if ("black".equals(bgChoice)) {
-            wallpaperShown = true;
-            ambient.setBackground(null);
-            ambient.setImageDrawable(null);
-            return;
-        } else if ("glow".equals(bgChoice)) {
-            wallpaperShown = false;
-            ambient.setImageDrawable(null);
-            ambient.setBackground(ensureGlow());
-            return;
-        }
-
         final Context appCtx = ctx.getApplicationContext();
         final Config cfg;
         try {
@@ -196,6 +183,24 @@ final class ClockScene {
         } catch (RuntimeException e) {
             return;
         }
+        String bgChoice = choices.getString(Config.SCREENSAVER_BG_KEY, null);
+        if ("black".equals(bgChoice)) {
+            wallpaperShown = true;
+            ambient.setBackground(null);
+            ambient.setImageDrawable(null);
+            return;
+        } else if ("glow".equals(bgChoice)) {
+            ambient.setImageDrawable(null);
+            if (!cfg.clockGlow) {
+                wallpaperShown = true;
+                ambient.setBackground(null);
+            } else {
+                wallpaperShown = false;
+                ambient.setBackground(ensureGlow());
+            }
+            return;
+        }
+
         boolean wantWallpaper = "wallpaper".equals(bgChoice) || (bgChoice == null && cfg.clockWallpaper);
         if (!wantWallpaper) {
             if (!cfg.clockGlow) {

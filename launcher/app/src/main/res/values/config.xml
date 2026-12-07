@@ -153,6 +153,11 @@
          set it ("volume_pauses_filter"). -->
     <bool name="volume_pauses_filter">false</bool>
 
+    <!-- With key_filter on and consume_volume_keys off, true lets short Volume Up/Down taps keep their normal +/-1
+         step while holding either button repeats smoothly every 70 ms after 350 ms, raising or lowering volume
+         continuously until released. A theme can set it ("volume_hold_repeat"). -->
+    <bool name="volume_hold_repeat">false</bool>
+
     <!-- true: Channel Up/Down do nothing while Home is in front. Unhandled, they open the TV's Live TV app (Sony
          BRAVIA, Android 9: com.sony.dtv.tvx), which is a stray press on a set nobody watches broadcast on. Inside any
          other app the keys go on as before, and no key helper is needed. A theme can set it

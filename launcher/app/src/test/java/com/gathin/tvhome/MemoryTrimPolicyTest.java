@@ -27,4 +27,11 @@ public class MemoryTrimPolicyTest {
         assertTrue(MemoryTrimPolicy.shouldRelease(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, false));
         assertTrue(MemoryTrimPolicy.shouldRelease(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL, false));
     }
+
+    @Test
+    public void secondaryCachesTrimOnUiHiddenOnlyWhenHomeIsStopped() {
+        assertTrue(MemoryTrimPolicy.shouldTrimSecondaryCaches(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN, false));
+        assertFalse(MemoryTrimPolicy.shouldTrimSecondaryCaches(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN, true));
+        assertTrue(MemoryTrimPolicy.shouldTrimSecondaryCaches(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND, false));
+    }
 }

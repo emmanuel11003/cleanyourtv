@@ -229,7 +229,7 @@ if [ -d "$THEME/wallpapers" ]; then
   done
 fi
 
-tv "mkdir -p $DIR 2>/dev/null; true" >/dev/null
+tv "mkdir -p $DIR 2>/dev/null; true" >/dev/null 2>&1 || true
 tv --push "$THEME/config.json" "$TMP-config.json" >/dev/null
 put_on config.json
 if [ -f "$THEME/wallpaper.jpg" ]; then

@@ -144,8 +144,10 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             float r = l + card.getWidth();
             float b = t + card.getHeight();
             cardWidth = card.getWidth();
-            if (pos == 0) cachedDockLeft = l;
-            if (pos == dockSize - 1) cachedDockRight = r;
+            if (pos == 0 || pos == dockSize - 1) {
+                cachedDockLeft = Float.isNaN(cachedDockLeft) ? l : Math.min(cachedDockLeft, l);
+                cachedDockRight = Float.isNaN(cachedDockRight) ? r : Math.max(cachedDockRight, r);
+            }
             if (!any) {
                 rect.set(l, t, r, b);
                 any = true;
@@ -196,10 +198,10 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             rect.top = density;
         }
         rect.bottom += namesRoom;
-        if (lightGlass || (palette.light && !palette.opaque)) {
+        if (!palette.opaque && (lightGlass || palette.light)) {
             float bandHeight = rect.height();
-            int topC = palette.light ? palette.dockTop : 0x24FFFFFF;
-            int botC = palette.light ? palette.dockBottom : 0x0DFFFFFF;
+            int topC = palette.light ? palette.dockTop : lightGlassColor(0x24, 245, 2.3f);
+            int botC = palette.light ? palette.dockBottom : lightGlassColor(0x0D, 200, 1.6f);
             if (glassShader == null || Math.abs(bandHeight - lastShaderHeight) > 1f) {
                 glassShader = new LinearGradient(0f, 0f, 0f, bandHeight, topC, botC, Shader.TileMode.CLAMP);
                 lastShaderHeight = bandHeight;
@@ -217,5 +219,11 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             rect.inset(density, density);
         }
         c.drawRoundRect(rect, radius, radius, edge);
+    }
+
+    private int lightGlassColor(int defaultAlpha, int maxAlpha, float slope) {
+        if (opacity <= 30) return (defaultAlpha << 24) | 0xFFFFFF;
+        int a = Math.min(maxAlpha, Math.round(defaultAlpha + (opacity - 30) * slope));
+        return (a << 24) | 0xFFFFFF;
     }
 }

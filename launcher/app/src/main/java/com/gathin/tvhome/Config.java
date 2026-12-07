@@ -53,7 +53,10 @@ final class Config {
     static final String SHOW_NOW_PLAYING_HOME_KEY = "show_now_playing_home";
     static final String SHOW_NOW_PLAYING_QS_KEY = "show_now_playing_quick_settings";
     static final String STARTUP_DEST_KEY = "startup_destination";
+    static final String QS_TILE_ORDER_KEY = "qs_tile_order";
     static final String QS_HIDDEN_TILES_KEY = "qs_hidden_tiles";
+    static final String PREFS_SCHEMA_VERSION_KEY = "prefs_schema_version";
+    static final int CURRENT_PREFS_SCHEMA_VERSION = 4;
     static final String STARTUP_HOME = "home";
     static final String STARTUP_LIVE_TV = "live_tv";
     static final String STARTUP_APP = "app";
@@ -197,6 +200,8 @@ final class Config {
     final boolean consumeVolumeKeys;
     /** With keyFilter on, a volume change stops the key services filtering for a few seconds (volume_pauses_filter). */
     final boolean volumePausesFilter;
+    /** With keyFilter on, short Volume taps pass through and held Volume Up/Down repeats smoothly (volume_hold_repeat). */
+    final boolean volumeHoldRepeat;
     /** Channel Up/Down do nothing while Home is in front, instead of opening the TV's Live TV app. */
     final boolean homeIgnoreChannelKeys;
     /** Stock launcher whose home screen is sent back here if the firmware revives it (config.xml stock_home_redirect). */
@@ -323,7 +328,7 @@ final class Config {
                    List<RaceWeekend.Race> raceCalendar, boolean cinematicHome, boolean ambientGlow, boolean appGlow, boolean fadeRows, int homeIdleClockMinutes,
                    boolean keyFilter, boolean dockGlass, String glowStyle, boolean wallpaperCaptions,
                    boolean handleViewInputs, boolean tileMenu, boolean dockEvenPadding, boolean dockBand, boolean cinematicDots, boolean cinematicWhiteFocus, boolean wifiStatusColor, int cinematicScrim, int cinematicArt,
-                   Map<String, Set<String>> wallpaperMoods, boolean gamepadPassthrough, boolean consumeVolumeKeys, boolean volumePausesFilter, boolean homeIgnoreChannelKeys, boolean powerOnHome, boolean homeLongPressHome, boolean wifiStatusWarnings, List<String> topBarApps, boolean showGreeting, boolean headerWhite, boolean clockWallpaper, int clockWallpaperDim, boolean clockGlow, String glassStyle, boolean singleRow, boolean dockBandAll, boolean lunarDate, int lunarUtcOffset, boolean dateBelowClock, boolean vpnPill, String locale, boolean powerOnHomeAlways, boolean inputsConnectedOnly, boolean inputsCecStateOnly,
+                   Map<String, Set<String>> wallpaperMoods, boolean gamepadPassthrough, boolean consumeVolumeKeys, boolean volumePausesFilter, boolean volumeHoldRepeat, boolean homeIgnoreChannelKeys, boolean powerOnHome, boolean homeLongPressHome, boolean wifiStatusWarnings, List<String> topBarApps, boolean showGreeting, boolean headerWhite, boolean clockWallpaper, int clockWallpaperDim, boolean clockGlow, String glassStyle, boolean singleRow, boolean dockBandAll, boolean lunarDate, int lunarUtcOffset, boolean dateBelowClock, boolean vpnPill, String locale, boolean powerOnHomeAlways, boolean inputsConnectedOnly, boolean inputsCecStateOnly,
                    int openOnStartNetworkWait, boolean openOnStartOnWake, boolean iconOnlyVpn, String clockFormat, boolean backOpensClock, boolean glowSnap, float animationScale,
                    boolean settingsKeyClearTask, boolean reduceTransparency, String appearance, String homeSizePreset,
                    boolean showNowPlayingHome, boolean showNowPlayingQuickSettings, String startupDestination) {
@@ -426,6 +431,7 @@ final class Config {
         this.gamepadPassthrough = gamepadPassthrough;
         this.consumeVolumeKeys = consumeVolumeKeys;
         this.volumePausesFilter = volumePausesFilter;
+        this.volumeHoldRepeat = volumeHoldRepeat;
         this.homeIgnoreChannelKeys = homeIgnoreChannelKeys;
         this.powerOnHome = powerOnHome;
         this.homeLongPressHome = homeLongPressHome;
@@ -474,7 +480,7 @@ final class Config {
     }
 
     private static final Object CACHE_LOCK = new Object();
-    private static final long FAST_CACHE_TTL_NS = 2_500_000_000L;
+    private static final long FAST_CACHE_TTL_NS = 10_000_000_000L;
     private static Config cachedConfig;
     private static String cachedKey;
     private static long cachedRev = Long.MIN_VALUE;
@@ -671,6 +677,7 @@ final class Config {
         boolean gamepadPassthrough = res.getBoolean(R.bool.gamepad_passthrough);
         boolean consumeVolumeKeys = res.getBoolean(R.bool.consume_volume_keys);
         boolean volumePausesFilter = res.getBoolean(R.bool.volume_pauses_filter);
+        boolean volumeHoldRepeat = res.getBoolean(R.bool.volume_hold_repeat);
         boolean homeIgnoreChannelKeys = res.getBoolean(R.bool.home_ignore_channel_keys);
         boolean powerOnHome = res.getBoolean(R.bool.power_on_home);
         boolean homeLongPressHome = res.getBoolean(R.bool.home_long_press_home);
@@ -702,6 +709,7 @@ final class Config {
         boolean singleRow = res.getBoolean(R.bool.single_row);
         boolean dockBandAll = res.getBoolean(R.bool.dock_band_all);
         String appearance = TvOsTheme.APPEARANCE_DARK;
+        boolean reduceTransparency = false;
         boolean applied = false;
 
         File dir = dir(ctx);
@@ -795,6 +803,7 @@ final class Config {
             gamepadPassthrough = bool(json, "gamepad_passthrough", gamepadPassthrough);
             consumeVolumeKeys = bool(json, "consume_volume_keys", consumeVolumeKeys);
             volumePausesFilter = bool(json, "volume_pauses_filter", volumePausesFilter);
+            volumeHoldRepeat = bool(json, "volume_hold_repeat", volumeHoldRepeat);
             homeIgnoreChannelKeys = bool(json, "home_ignore_channel_keys", homeIgnoreChannelKeys);
             powerOnHome = bool(json, "power_on_home", powerOnHome);
             homeLongPressHome = bool(json, "home_long_press_home", homeLongPressHome);
@@ -827,6 +836,7 @@ final class Config {
             glowStyle = string(json, "glow_style", glowStyle);
             glassStyle = string(json, "glass_style", glassStyle);
             appearance = TvOsTheme.normalizeAppearance(string(json, APPEARANCE_KEY, appearance));
+            reduceTransparency = bool(json, REDUCE_TRANSPARENCY_KEY, reduceTransparency);
         }
         // A top-bar app is moved there, not copied: it leaves the grid.
         for (String pkg : topBarApps) if (!hidden.contains(pkg)) hidden.add(pkg);
@@ -839,6 +849,7 @@ final class Config {
         // A theme push or reset invalidates choices made on the TV. On first use, remember the
         // current theme without clearing choices from an older launcher version.
         SharedPreferences choices = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE);
+        migratePreferences(choices);
         // Unmounted storage looks like a theme reset; compare only once the file is readable.
         if (mounted) syncThemeChoices(choices, dir, file);
         String homeSizePreset = TvOsTheme.normalizeHomeSize(prefStr(choices, HOME_SIZE_KEY, ""));
@@ -929,6 +940,7 @@ final class Config {
         gamepadPassthrough = prefBool(choices, "gamepad_passthrough", gamepadPassthrough);
         consumeVolumeKeys = prefBool(choices, "consume_volume_keys", consumeVolumeKeys);
         volumePausesFilter = prefBool(choices, "volume_pauses_filter", volumePausesFilter);
+        volumeHoldRepeat = prefBool(choices, "volume_hold_repeat", volumeHoldRepeat);
         homeIgnoreChannelKeys = prefBool(choices, "home_ignore_channel_keys", homeIgnoreChannelKeys);
         restoreKeyServices = prefBool(choices, "restore_key_services", restoreKeyServices);
         powerOnHome = prefBool(choices, "power_on_home", powerOnHome);
@@ -954,11 +966,12 @@ final class Config {
         if (choices.contains("open_on_start_network_wait")) {
             openOnStartNetworkWait = Math.max(0, Math.min(600, prefInt(choices, "open_on_start_network_wait", openOnStartNetworkWait)));
         }
-        if (openOnStartOnWake || (!STARTUP_HOME.equals(startupDest) && !prefStr(choices, OpenOnStart.KEY, "").isEmpty())) {
+        if (openOnStartOnWake || (!STARTUP_HOME.equals(startupDest) && !STARTUP_LIVE_TV.equals(startupDest)
+                && !prefStr(choices, OpenOnStart.KEY, "").isEmpty())) {
             openOnStartChoice = true;
         }
         // Accessibility & Now Playing independent switches (defaulting to current v8 behavior)
-        boolean reduceTransparency = prefBool(choices, REDUCE_TRANSPARENCY_KEY, false);
+        reduceTransparency = prefBool(choices, REDUCE_TRANSPARENCY_KEY, reduceTransparency);
         boolean showNowPlayingHome = prefBool(choices, SHOW_NOW_PLAYING_HOME_KEY, true);
         boolean showNowPlayingQuickSettings = prefBool(choices, SHOW_NOW_PLAYING_QS_KEY, true);
         File wallpaper = dir != null ? new File(dir, WALLPAPER_NAME) : null;
@@ -1032,7 +1045,7 @@ final class Config {
                 json == null ? Collections.emptyList() : raceCalendar(json), cinematic, ambientGlow, appGlow, fadeRows,
                 Math.max(0, idleClockMinutes), keyFilter, dockGlass, glowStyle, wallpaperCaptions, handleViewInputs, tileMenu, dockEvenPadding,
                 dockBand, cinematicDots, cinematicWhiteFocus, wifiStatusColor, cinematicScrim, cinematicArt, wallpaperMoods, gamepadPassthrough,
-                consumeVolumeKeys, volumePausesFilter, homeIgnoreChannelKeys, powerOnHome, homeLongPressHome, wifiStatusWarnings, topBarApps, showGreeting, headerWhite, clockWallpaper,
+                consumeVolumeKeys, volumePausesFilter, volumeHoldRepeat, homeIgnoreChannelKeys, powerOnHome, homeLongPressHome, wifiStatusWarnings, topBarApps, showGreeting, headerWhite, clockWallpaper,
                 Math.max(0, Math.min(90, clockWallpaperDim)), clockGlow, glassStyle, singleRow && dockRow, dockBandAll, lunar, lunarOffset,
                 dateBelowClock, vpnPill, locale, powerOnHomeAlways, inputsConnectedOnly, inputsCecStateOnly,
                 Math.max(0, Math.min(600, openOnStartNetworkWait)), openOnStartOnWake, iconOnlyVpn, clockFormat, backOpensClock, glowSnap, animationScale,
@@ -1085,6 +1098,7 @@ final class Config {
             "show_greeting", "date_below_clock", "header_white", "clock_glow", "back_opens_clock",
             "home_idle_clock_minutes", "reduced_motion", "focus_overshoot", "always_show_names",
             REDUCE_TRANSPARENCY_KEY, APPEARANCE_KEY, HOME_SIZE_KEY, SHOW_NOW_PLAYING_HOME_KEY, SHOW_NOW_PLAYING_QS_KEY,
+            QS_HIDDEN_TILES_KEY, QS_TILE_ORDER_KEY, "volume_hold_repeat",
             "reorder_button", "launcher_settings_button", "top_menu", "show_home_settings_shortcut",
             "tile_menu", "uniform_tiles", "module_cards", "inputs_connected_only", "inputs_cec_state_only",
             "wifi_status_color", "wifi_status_warnings", "vpn_pill", "icon_only_buttons", "icon_only_inputs", "icon_only_vpn"
@@ -1098,6 +1112,51 @@ final class Config {
     static boolean hasOnTvChoices(SharedPreferences choices) {
         for (String key : ON_TV_CHOICE_KEYS) if (choices.contains(key)) return true;
         return false;
+    }
+
+    /**
+     * Forward-only, idempotent SharedPreferences migration across launcher versions.
+     * Preserves all existing user choices while harmonizing legacy preference keys.
+     */
+    static void migratePreferences(SharedPreferences sp) {
+        if (sp == null) return;
+        int ver = prefInt(sp, PREFS_SCHEMA_VERSION_KEY, 0);
+        if (ver >= CURRENT_PREFS_SCHEMA_VERSION) return;
+        SharedPreferences.Editor ed = sp.edit();
+        if (ver < 1) {
+            if (sp.contains(APPEARANCE_KEY)) {
+                ed.putString(APPEARANCE_KEY, TvOsTheme.normalizeAppearance(prefStr(sp, APPEARANCE_KEY, TvOsTheme.APPEARANCE_DARK)));
+            }
+            if (!sp.contains(HOME_SIZE_KEY) && sp.contains("columns")) {
+                int cols = prefInt(sp, "columns", -1);
+                if (cols == 6) ed.putString(HOME_SIZE_KEY, TvOsTheme.SIZE_DEFAULT);
+                else if (cols == 5) ed.putString(HOME_SIZE_KEY, TvOsTheme.SIZE_LARGE);
+                else if (cols >= 4 && cols <= 7) ed.putString(HOME_SIZE_KEY, TvOsTheme.SIZE_CUSTOM);
+            }
+        }
+        if (ver < 2) {
+            if (!sp.contains(STARTUP_DEST_KEY) && (sp.contains("boot_to_live_tv") || sp.contains(OpenOnStart.KEY)
+                    || sp.contains("open_on_start_choice"))) {
+                String startPkg = prefStr(sp, OpenOnStart.KEY, "").trim();
+                boolean wantApp = prefBool(sp, "open_on_start_choice", false) && !startPkg.isEmpty();
+                boolean wantLive = prefBool(sp, "boot_to_live_tv", false);
+                if (wantApp) ed.putString(STARTUP_DEST_KEY, STARTUP_APP);
+                else if (wantLive) ed.putString(STARTUP_DEST_KEY, STARTUP_LIVE_TV);
+                else if (sp.contains("boot_to_live_tv") || sp.contains("open_on_start_choice")) {
+                    ed.putString(STARTUP_DEST_KEY, STARTUP_HOME);
+                }
+            }
+        }
+        if (ver < 4) {
+            if (!sp.contains(SCREENSAVER_BG_KEY) && (sp.contains("clock_wallpaper") || sp.contains("clock_glow"))) {
+                if (prefBool(sp, "clock_wallpaper", false)) {
+                    ed.putString(SCREENSAVER_BG_KEY, "wallpaper");
+                } else if (sp.contains("clock_glow") && !prefBool(sp, "clock_glow", true)) {
+                    ed.putString(SCREENSAVER_BG_KEY, "black");
+                }
+            }
+        }
+        ed.putInt(PREFS_SCHEMA_VERSION_KEY, CURRENT_PREFS_SCHEMA_VERSION).apply();
     }
 
     private static void syncThemeChoices(SharedPreferences choices, File dir, File config) {

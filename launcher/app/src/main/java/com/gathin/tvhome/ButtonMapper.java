@@ -148,21 +148,54 @@ public final class ButtonMapper {
 
     /** Removes every custom button mapping from preferences and clears external backups. */
     public static void clearAll(Context ctx) {
+        replaceAll(ctx, Collections.emptyMap(), false);
+    }
+
+    /** Atomically replaces all custom button mappings in one preference commit and one disk backup write. */
+    public static void replaceAll(Context ctx, Map<Integer, String> mappings) {
+        replaceAll(ctx, mappings, true);
+    }
+
+    private static void replaceAll(Context ctx, Map<Integer, String> mappings, boolean syncBackup) {
+        final Map<Integer, String> clean = new LinkedHashMap<>();
+        if (mappings != null) {
+            for (Map.Entry<Integer, String> e : mappings.entrySet()) {
+                if (e.getKey() != null && !isProtectedKey(e.getKey())
+                        && e.getValue() != null && !e.getValue().trim().isEmpty()) {
+                    clean.put(e.getKey(), e.getValue().trim());
+                }
+            }
+        }
+        final Map<Integer, String> snapshot = Collections.unmodifiableMap(clean);
         synchronized (BACKUP_LOCK) {
             restoredChecked = true;
-            cachedMappings = Collections.emptyMap();
-            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            cachedMappings = snapshot;
+            SharedPreferences.Editor editor = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .clear()
-                    .putBoolean(KEY_USER_CLEARED, true)
-                    .apply();
+                    .putBoolean(KEY_USER_CLEARED, snapshot.isEmpty());
+            for (Map.Entry<Integer, String> e : snapshot.entrySet()) {
+                editor.putString("kc_" + e.getKey(), e.getValue());
+            }
+            editor.commit();
         }
         final Context appCtx = ctx.getApplicationContext();
-        LauncherExecutors.io().execute(() -> {
+        if (syncBackup) {
             synchronized (BACKUP_LOCK) {
-                writeBackupMappings(appCtx, Collections.emptyMap());
+                writeBackupMappings(appCtx, snapshot);
             }
-        });
+        } else {
+            LauncherExecutors.io().execute(() -> {
+                synchronized (BACKUP_LOCK) {
+                    writeBackupMappings(appCtx, snapshot);
+                }
+            });
+        }
+    }
+
+    /** Returns an atomic snapshot of currently stored key mappings for rollback. */
+    static Map<Integer, String> snapshotMappings(Context ctx) {
+        return new LinkedHashMap<>(getCachedMappings(ctx));
     }
 
     /** Credential-encrypted preferences are unreadable before the first unlock (Direct Boot). */

@@ -1,10 +1,11 @@
-# CleanYourTV for Haier MatrixTV (v8.3.1 — Stability & Performance)
+# CleanYourTV for Haier MatrixTV (v8.4.1 — Quick Settings & Performance Edition)
 
 This is Emmanuel J Joseph’s fork of [Gathin’s CleanYourTV](https://github.com/Gathin23/cleanyourtv) (full credit to [@Gathin23](https://github.com/Gathin23) for the original launcher, debloat tools, safety architecture, and TV compatibility list). The upstream project provides the launcher, device lists and tools for configuring Android TV over ADB. This fork adapts launcher navigation, remote-button handling, the classic `v8.2` frosted-glass Home Screen paired with **Native Blue** Dark/Light/Automatic Settings, Haier-style sliders, two-column Quick Settings, verified custom wallpaper picking, and hardware-tuned performance for the 55-inch Haier MatrixTV DE running Android 14 (`mt5896`).
 
-This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Android manifest](launcher/app/src/main/AndroidManifest.xml) declares the `INTERNET` permission solely for the on-demand [wallpaper transfer service](launcher/app/src/main/java/com/gathin/tvhome/WallpaperSyncService.java).
+This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Android manifest](launcher/app/src/main/AndroidManifest.xml) declares the `INTERNET` permission solely for the on-demand [wallpaper transfer service](launcher/app/src/main/java/com/gathin/tvhome/WallpaperSyncService.java), gated behind manual server start, a 6-digit pairing PIN, session tokens, LAN-only client filtering, CSRF/Host guards, and a 5-minute idle timeout.
 
-> **Download (`v8.3.1`):** [tvhome-v8.3.1-release.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.3.1/tvhome-v8.3.1-release.apk) (`730,873` bytes · SHA-256 `C0224FAFC69BB25E7DDAAB90F54A96F26FB94DA387C613487D00FC2E80EBC854` · [GitHub Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.3.1) · [Release Notes](V8_3_1_RELEASE_NOTES.md) · [Performance Report](PERF_REPORT_V8_3_1.md) · [Changelog](CHANGELOG.md)) · Earlier [v8.3 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.3) · [v8.2 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.2)
+> **Latest Release (`v8.4.1`, `versionCode 86`):** [CleanYourTV-v8.4.1.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.4.1/CleanYourTV-v8.4.1.apk) (`742,993` bytes · SHA-256 `FCAF9C8A726CFF05B05D548444B119E75EC474BD28486273958332D2B97B855C` · [v8.4.1 Release Notes](V8_4_1_RELEASE_NOTES.md) · [v8.4.1 Performance Report](PERF_REPORT_V8_4_1.md) · [Changelog](CHANGELOG.md))  
+> **Previous:** [v8.4.0 Release Notes](V8_4_0_RELEASE_NOTES.md) · [tvhome-v8.3.1-release.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.3.1/tvhome-v8.3.1-release.apk) (`730,873` bytes · [Release Notes](V8_3_1_RELEASE_NOTES.md)) · [v8.3 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.3) · [v8.2 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.2)
 
 ## What changes on the Haier remote
 
@@ -15,29 +16,31 @@ This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Androi
 | Physical **TV** button | Opens Live TV (`com.cltv.hybrid`). |
 | **Inputs** on the home screen | Opens the launcher's own source picker. |
 
-## Live TV Screenshots (v8.3.1 on Haier MatrixTV DE)
+## Live TV Screenshots (v8.4.1 & v8.3.1 on Haier MatrixTV DE)
 
-| Home Screen (Default Wallpaper & Glass Dock) | Home App Grid (TopFade & Deferred Art) |
+| Home Screen (v8.4.1 Glass Dock & Custom Wallpaper) | Quick Settings Two-Column Overlay (v8.4.1) |
 | :---: | :---: |
-| <img src="docs/screenshots/v8.3.1-home.png" width="380" alt="v8.3.1 Home Screen"> | <img src="docs/screenshots/v8.3.1-home-grid.png" width="380" alt="v8.3.1 Home App Grid"> |
-| **Two-Column Quick Settings (Gear Key)** | **Quick Settings Edit Controls (ON/OFF Toggles)** |
-| <img src="docs/screenshots/v8.3.1-quick-settings.png" width="380" alt="v8.3.1 Quick Settings Overlay"> | <img src="docs/screenshots/v8.3.1-qs-edit-controls.png" width="380" alt="v8.3.1 Quick Settings Edit Controls"> |
-| **Sleep Timer Overlay** | **Built-in Notification Center** |
-| <img src="docs/screenshots/v8.3.1-sleep-timer.png" width="380" alt="v8.3.1 Sleep Timer Overlay"> | <img src="docs/screenshots/v8.3.1-notification-center.png" width="380" alt="v8.3.1 Notification Center"> |
+| <img src="docs/screenshots/v8.4.1-home.png" width="380" alt="v8.4.1 Home Screen"> | <img src="docs/screenshots/v8.4.1-quick-settings.png" width="380" alt="v8.4.1 Quick Settings Overlay"> |
+| **Edit Controls — 8 New Optional Switches (`18` Total Controls)** | **Edit Controls — Rearrange Tiles with the D-Pad (v8.4.1)** |
+| <img src="docs/screenshots/v8.4.1-edit-switches.png" width="380" alt="v8.4.1 Quick Settings 8 Optional Switches"> | <img src="docs/screenshots/v8.4.1-rearrange-tiles.png" width="380" alt="v8.4.1 Rearrange Tiles in Edit Controls"> |
+| **Sleep Timer Modal Stepper (v8.4.1)** | **Built-in Notification Center (v8.4.1)** |
+| <img src="docs/screenshots/v8.4.1-sleep-timer.png" width="380" alt="v8.4.1 Sleep Timer Overlay"> | <img src="docs/screenshots/v8.4.1-notifications.png" width="380" alt="v8.4.1 Notification Center"> |
+| **RAM Cleaner & Memory Manager (Android 14 Accurate)** | **Device Compatibility & Long-Press Volume Repeat (`v8.4.1`)** |
+| <img src="docs/screenshots/v8.4.1-ram-manager.png" width="380" alt="v8.4.1 RAM Cleaner and Memory Manager"> | <img src="docs/screenshots/v8.4.1-device-compatibility.png" width="380" alt="v8.4.1 Long-Press Volume Repeat Setting"> |
+| **Spotlight Search (Apps, Inputs & Actions)** | **Home App Grid (TopFade & Deferred Art)** |
+| <img src="docs/screenshots/v8.4.1-spotlight-search.png" width="380" alt="v8.4.1 Spotlight Search"> | <img src="docs/screenshots/v8.3.1-home-grid.png" width="380" alt="v8.3.1 Home App Grid"> |
 | **General → Appearance (Dark Glass)** | **General → Appearance (Light Glass)** |
 | <img src="docs/screenshots/v8.3.1-appearance-dark.png" width="380" alt="v8.3.1 Appearance Dark Mode"> | <img src="docs/screenshots/v8.3.1-appearance-light.png" width="380" alt="v8.3.1 Appearance Light Mode"> |
 | **Wallpaper Picker (Live Preview & Storage Picker)** | **Tile Long-Press Options Menu** |
 | <img src="docs/screenshots/v8.3.1-wallpaper-picker.png" width="380" alt="v8.3.1 Wallpaper Picker"> | <img src="docs/screenshots/v8.3.1-tile-longpress.png" width="380" alt="v8.3.1 Tile Long-Press Menu"> |
 | **Apple TV–Style Root Settings (`CleanYourTV` Box)** | **Zero-Delay Wallpaper & Calendar Screensaver** |
 | <img src="docs/screenshots/v8.3.1-settings-root.png" width="380" alt="v8.3.1 Root Settings"> | <img src="docs/screenshots/v8.3.1-clock-screensaver.png" width="380" alt="v8.3.1 Clock and Calendar Screensaver"> |
-| **Built-in Remote Button Mapper** | **RAM Cleaner & Memory Manager** |
-| <img src="docs/screenshots/v8.3.1-button-mapper.png" width="380" alt="v8.3.1 Remote Button Mapper"> | <img src="docs/screenshots/v8.3.1-ram-manager.png" width="380" alt="v8.3.1 RAM Cleaner and Memory Manager"> |
-| **Accessibility → Reduce Transparency (Opaque High-Contrast)** | **Spotlight Fuzzy Search (Apps, Inputs & Actions)** |
-| <img src="docs/screenshots/v8.2-accessibility-opaque.png" width="380" alt="Reduce Transparency Opaque Mode"> | <img src="docs/screenshots/v8.2-spotlight-search.png" width="380" alt="Spotlight Search"> |
+| **Built-in Remote Button Mapper** | **Accessibility → Reduce Transparency (Opaque High-Contrast)** |
+| <img src="docs/screenshots/v8.3.1-button-mapper.png" width="380" alt="v8.3.1 Remote Button Mapper"> | <img src="docs/screenshots/v8.2-accessibility-opaque.png" width="380" alt="Reduce Transparency Opaque Mode"> |
 | **Rename App Dialog (Glass Input & IME Clearance)** | **Transfer and Backup** |
 | <img src="docs/screenshots/v8.2-rename-dialog.png" width="380" alt="Rename App Dialog"> | <img src="docs/screenshots/v8.0-transfer-backup.png" width="380" alt="Transfer and Backup"> |
 
-## Complete v8.0 Feature List
+## Complete v8.4.1 Feature List
 
 - **Apple TV–Style Split-Pane Settings UI**:
   - Matte charcoal canvas with a centered `CleanYourTV` hardware illustration ([DeviceHeroView.java](launcher/app/src/main/java/com/gathin/tvhome/DeviceHeroView.java)) on the left and a compact smoked-glass vertical menu on the right (`General`, `Home Screen`, `Video and Audio`, `Screen Saver`, `Notifications`, `Remotes and Devices`, `Apps`, `Network`, `Transfer and Backup`, `System`).
@@ -51,20 +54,21 @@ This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Androi
   - **Video and Audio → Now Playing**: Independent `Show on Home` and `Show in Quick Settings` switches—media continues playing in the background when either surface is hidden.
 - **Two-Column Native Blue Quick Settings & Edit Controls**:
   - Gear key opens a floating frosted/Native Blue two-column overlay matching Settings sizing with **All settings**, live **Now Playing** controls, **Sleep Timer** (`Off / 15 / 30 / 45 / 60 / 90 / 120 min`), **Notifications**, **Boost / RAM Manager**, and **Edit Controls** to show or hide any of the optional tiles while keeping **All settings** and **Edit Controls** always reachable.
+  - In **Edit Controls**, enable any of eight optional switches for interface sounds, app names, greeting, wallpaper captions, dock glow, tile glow, the Home network button and memory stats. Press **OK** on a switch in Quick Settings to change it. Hiding a switch keeps its setting. Existing layouts stay unchanged.
+  - Turn on **Rearrange tiles** in **Edit Controls**. Choose a tile with Up/Down and press Left/Right to move it earlier/later. Each move saves immediately. Press OK to return to visibility controls or Back to finish. Notifications stay in their dedicated strip.
 - **Remote Button Mapper & Haier MatrixTV DE Compatibility**:
   - Built-in **Remote Button Mapper** with live key detection, per-key app/action mapping, and navigation/power/volume key protection.
-  - Dedicated **System → Advanced → Device Compatibility** menu exposing all 12 hardware key/volume/wake/repair toggles (`key_filter`, `gamepad_passthrough`, `consume_volume_keys`, `volume_pauses_filter`, `home_ignore_channel_keys`, `restore_key_services`, `power_on_home`, `power_on_home_always`, `home_long_press_home`, `settings_key_panel`, `settings_key_clear_task`, `handle_view_inputs`).
+  - Dedicated **System → Advanced → Device Compatibility** menu exposing all 13 hardware key/volume/wake/repair toggles (`key_filter`, `gamepad_passthrough`, `consume_volume_keys`, `volume_pauses_filter`, `volume_hold_repeat` for short-tap `+/-1` + smooth `70 ms` hold repeat, `home_ignore_channel_keys`, `restore_key_services`, `power_on_home`, `power_on_home_always`, `home_long_press_home`, `settings_key_panel`, `settings_key_clear_task`, `handle_view_inputs`).
 - **Built-in Wi-Fi Transfer & Full Backup / Restore**:
   - On-demand local LAN HTTP server (`WallpaperSyncActivity`) with Pairing PIN, solid white QR code, live server status indicators, and upload/export/restore from any phone browser.
   - Explicit **Export Backup (JSON)**, **Restore from Backup**, **Change PIN**, and **Reset to Theme Defaults** actions; preserves older v1 backups cleanly and includes all preferences, tile order, custom labels, hidden apps, Quick Settings tiles, and remote button mappings.
 - **Spotlight Search, Notification Center & RAM Cleaner**:
   - Fuzzy top-bar **Spotlight Search** across apps, TV inputs, and launcher actions.
   - Built-in **Notification Center** (`GuardRevival`) and interactive **RAM Cleaner & Memory Manager** (`MemoryBooster` + Android 14 App Info Force Stop).
-- **Hardware-Verified Performance on Haier `mt5896` (Android 14, `v8.3.1`)**:
-  - **Cold Home Startup (`Displayed`):** **`764.0 ms`** (`-33.3 ms` vs `v8.2` `797.3 ms`), Quick Settings warm open `148.3 ms`.
-  - **Idle & Post-Navigation RAM:** **`43.5 MB` (`43,496 KB`)** Idle PSS (`-8.84%` vs `v8.2`'s `47,713 KB`) and **`42.2 MB`** Post-Navigation PSS (`0` leaks across repeated cycles).
-  - **UI & Frame Rendering:** **`19 ms`** CPU 50th pct (`9 ms` GPU 50th pct), **`9.67`** Slow UI Thread frames (`-17.14%`), **`0`** Slow Bitmap Uploads, **`8.48%`** jank (`-7.02%` vs `v8.2`), **`60.00 fps`** verified active `SurfaceFlinger` focus/scroll cadence (`0` dropped frames `> 25 ms`).
-  - **APK Footprint & Stability:** **`730,873 B`** (`SHA-256: C0224FAFC69BB25E7DDAAB90F54A96F26FB94DA387C613487D00FC2E80EBC854`), zero background telemetry, **`0`** crashes/ANRs. Full metrics in [PERF_REPORT_V8_3_1.md](PERF_REPORT_V8_3_1.md).
+- **Hardware-Verified Performance on Haier `mt5896` (Android 14, `v8.4.1`)**:
+  - **Quick Settings & Post-Nav Memory:** **`115 ms`** Quick Settings warm median (`97–136 ms`), **`39,668 KB` (`38.74 MiB`)** Post-Navigation PSS (`-3.43%` vs `v8.4.0`), **`43,289 KB` (`42.27 MiB`)** Idle PSS (`-1.39%`).
+  - **UI & Frame Rendering:** **`1.39%`** D-pad stress jank (`1 / 72` frames, **`0`** Missed Vsync, **`0`** Slow UI Thread, **`0`** Slow Bitmap Uploads), **`13 / 14 / 15 ms`** GPU 50th/90th/95th percentiles, **`+0%`** settled idle CPU (`0% u + 0% k`).
+  - **APK Footprint & Stability:** **`742,993 B` (`725.58 KiB`)** (`SHA-256: FCAF9C8A726CFF05B05D548444B119E75EC474BD28486273958332D2B97B855C`), **`406`** JVM unit tests (`0` failures), **`0`** lint errors, and **`0`** crashes/ANRs. Full metrics in [PERF_REPORT_V8_4_1.md](PERF_REPORT_V8_4_1.md).
 
 The [launcher build configuration](launcher/app/build.gradle) identifies the current source version (`8.3.1`, `versionCode 84`). See [V8_3_1_RELEASE_NOTES.md](V8_3_1_RELEASE_NOTES.md), [CHANGELOG.md](CHANGELOG.md), and [V8_3_RELEASE_NOTES.md](V8_3_RELEASE_NOTES.md) for full release history.
 

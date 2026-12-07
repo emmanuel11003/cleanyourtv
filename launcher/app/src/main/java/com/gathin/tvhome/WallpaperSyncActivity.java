@@ -1,6 +1,7 @@
 package com.gathin.tvhome;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -20,8 +21,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * Built-in TV-first Wi-Fi Wallpaper & Backup Sync screen (consolidated from addons/wallpaper-sync).
- * Styled to match CleanYourTV's existing Material dark settings surface (#111318 / settings_choice_bg).
+ * Built-in TV-first Wi-Fi Wallpaper & Backup Sync screen.
+ * Requires explicit user activation ("Start server"), displays an ephemeral 6-digit session PIN,
+ * auto-shuts down after 5 minutes of inactivity, and prompts on TV before applying remote backups.
  */
 public final class WallpaperSyncActivity extends Activity {
     private TextView statusBadge;
@@ -37,6 +39,8 @@ public final class WallpaperSyncActivity extends Activity {
     private WallpaperSyncService service;
     private boolean bound;
     private boolean bindRequested;
+    private AlertDialog confirmRestoreDialog;
+    private long lastPromptTimestamp;
 
     private final ServiceConnection conn = new ServiceConnection() {
         @Override
@@ -80,10 +84,6 @@ public final class WallpaperSyncActivity extends Activity {
         getWindow().setBackgroundDrawable(null);
         View root = buildLayout(cfg);
         setContentView(root);
-        try {
-            startForegroundService(new Intent(this, WallpaperSyncService.class));
-        } catch (Throwable ignored) {
-        }
     }
 
     @Override
@@ -111,13 +111,9 @@ public final class WallpaperSyncActivity extends Activity {
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-    }
-
-    @Override
     protected void onStop() {
         super.onStop();
+        dismissConfirmDialog();
         try {
             unregisterReceiver(stateReceiver);
         } catch (IllegalArgumentException ignored) {
@@ -207,9 +203,8 @@ public final class WallpaperSyncActivity extends Activity {
         row1.setClipToPadding(false);
         left.addView(row1);
 
-        toggleBtn = makeActionBtn(d, getString(R.string.sync_stop), palette, v -> {
-            if (service == null) return;
-            if (service.isRunning()) {
+        toggleBtn = makeActionBtn(d, getString(R.string.sync_start), palette, v -> {
+            if (service != null && service.isRunning()) {
                 service.stopServer();
             } else {
                 try {
@@ -287,7 +282,7 @@ public final class WallpaperSyncActivity extends Activity {
     private void refreshUi() {
         boolean running = service != null && service.isRunning();
         int port = service != null ? service.getPort() : 8765;
-        String pin = service != null ? service.getPin() : WallpaperSyncService.loadOrCreatePin(this);
+        String pin = running ? service.getPin() : "—";
         String ip = NetworkAddress.localIpv4(this);
 
         if (running && ip != null) {
@@ -304,8 +299,8 @@ public final class WallpaperSyncActivity extends Activity {
             qrView.setVisibility(View.INVISIBLE);
         } else {
             String err = service != null ? service.getLastError() : null;
-            statusBadge.setText(err != null ? err : getString(R.string.sync_stopped));
-            statusBadge.setTextColor(palette.statusErr);
+            statusBadge.setText(err != null ? err : getString(R.string.sync_press_start));
+            statusBadge.setTextColor(err != null ? palette.statusErr : palette.textSecondary);
             urlText.setText("—");
             qrView.setVisibility(View.INVISIBLE);
         }
@@ -318,6 +313,53 @@ public final class WallpaperSyncActivity extends Activity {
                 getString(st[0] ? R.string.sync_custom : R.string.wallpaper_theme_default)));
         ssStatus.setText(getString(R.string.sync_ss_status,
                 getString(st[1] ? R.string.sync_custom : R.string.sync_follows_home)));
+
+        maybeShowPendingRestorePrompt();
+    }
+
+    private void maybeShowPendingRestorePrompt() {
+        if (service == null || isFinishing() || isDestroyed()) return;
+        WallpaperSyncService.PendingRestore pending = service.getPendingRestore();
+        if (pending == null) {
+            dismissConfirmDialog();
+            return;
+        }
+        if (confirmRestoreDialog != null && confirmRestoreDialog.isShowing()
+                && lastPromptTimestamp == pending.receivedAtMs) {
+            return;
+        }
+        dismissConfirmDialog();
+        lastPromptTimestamp = pending.receivedAtMs;
+        confirmRestoreDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.sync_restore_confirm_title)
+                .setMessage(getString(R.string.sync_restore_confirm_msg, pending.settingCount, pending.orderCount))
+                .setCancelable(true)
+                .setPositiveButton(R.string.sync_restore_accept, (d, w) -> {
+                    if (service == null) return;
+                    SettingsBackup.Summary s = service.confirmPendingRestore();
+                    Toast.makeText(this, s.ok ? getString(R.string.sync_restore_confirmed)
+                            : getString(R.string.backup_failed, s.error), Toast.LENGTH_LONG).show();
+                    refreshUi();
+                })
+                .setNegativeButton(R.string.sync_restore_decline, (d, w) -> {
+                    if (service != null) service.declinePendingRestore();
+                    Toast.makeText(this, R.string.sync_restore_declined, Toast.LENGTH_SHORT).show();
+                    refreshUi();
+                })
+                .setOnCancelListener(d -> {
+                    if (service != null) service.declinePendingRestore();
+                })
+                .show();
+    }
+
+    private void dismissConfirmDialog() {
+        if (confirmRestoreDialog != null && confirmRestoreDialog.isShowing()) {
+            try {
+                confirmRestoreDialog.dismiss();
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        confirmRestoreDialog = null;
     }
 
     @Override

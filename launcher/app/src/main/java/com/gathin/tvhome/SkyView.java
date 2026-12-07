@@ -122,7 +122,6 @@ public class SkyView extends View {
             offscreenCanvas = new Canvas(texture);
         }
         Canvas canvas = offscreenCanvas;
-        canvas.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR);
 
         paint.setShader(new LinearGradient(0f, 0f, 0f, TEX_H,
                 new int[]{sky.top, sky.mid, sky.bottom},

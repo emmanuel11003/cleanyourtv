@@ -14,19 +14,24 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * Single-file JSON backup and restore for CleanYourTV launcher layout, settings,
- * custom app labels, hidden apps, app library selections, and optional config.json overlay
- * (including custom remote mappings).
+ * custom app labels, hidden apps, app library selections, custom button mappings,
+ * and optional config.json overlay with strict schema validation and atomic rollback.
  */
 final class SettingsBackup {
     static final String BACKUP_FILE_NAME = "cleanyourtv-backup.json";
     static final int SCHEMA_VERSION = 1;
     static final int MAX_BACKUP_BYTES = 512 * 1024;
+    private static final int MAX_SETTINGS_COUNT = 256;
+    private static final int MAX_KEY_LENGTH = 128;
+    private static final int MAX_STRING_VAL_LENGTH = 16 * 1024;
 
     private SettingsBackup() {}
 
@@ -43,6 +48,37 @@ final class SettingsBackup {
             this.settingCount = settingCount;
             this.orderCount = orderCount;
             this.error = error;
+        }
+    }
+
+    private static final class ParsedBackup {
+        final JSONObject settingsObj;
+        final JSONObject typesObj;
+        final Order decodedOrder;
+        final Set<String> libraryAdded;
+        final Set<String> libraryRemoved;
+        final boolean hasLibrarySection;
+        final String compactOverlay;
+        final Map<Integer, String> buttonMappings;
+        final boolean hasButtonMappings;
+        final int validatedSettingCount;
+        final int orderCount;
+
+        ParsedBackup(JSONObject settingsObj, JSONObject typesObj, Order decodedOrder,
+                     Set<String> libraryAdded, Set<String> libraryRemoved, boolean hasLibrarySection,
+                     String compactOverlay, Map<Integer, String> buttonMappings, boolean hasButtonMappings,
+                     int validatedSettingCount, int orderCount) {
+            this.settingsObj = settingsObj;
+            this.typesObj = typesObj;
+            this.decodedOrder = decodedOrder;
+            this.libraryAdded = libraryAdded;
+            this.libraryRemoved = libraryRemoved;
+            this.hasLibrarySection = hasLibrarySection;
+            this.compactOverlay = compactOverlay;
+            this.buttonMappings = buttonMappings;
+            this.hasButtonMappings = hasButtonMappings;
+            this.validatedSettingCount = validatedSettingCount;
+            this.orderCount = orderCount;
         }
     }
 
@@ -72,7 +108,6 @@ final class SettingsBackup {
         root.put("app", ctx.getPackageName());
         root.put("exported_ms", System.currentTimeMillis());
 
-        // 1. Launcher settings SharedPreferences (preserving exact types)
         SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
         JSONObject settingsObj = new JSONObject();
         JSONObject typesObj = new JSONObject();
@@ -101,13 +136,11 @@ final class SettingsBackup {
         root.put("settings", settingsObj);
         root.put("setting_types", typesObj);
 
-        // 2. Tile order (order.txt)
         Order order = Order.load(ctx);
         if (order != null) {
             root.put("order", Order.encode(order));
         }
 
-        // 3. App library selections
         JSONArray libAdded = new JSONArray();
         for (String pkg : LibraryApps.load(ctx)) libAdded.put(pkg);
         JSONArray libRemoved = new JSONArray();
@@ -115,10 +148,9 @@ final class SettingsBackup {
         root.put("library_added", libAdded);
         root.put("library_removed", libRemoved);
 
-        // 4. Optional config.json overlay (includes custom remote mappings if present)
         File dir = Config.dir(ctx);
         File cfgFile = dir != null ? new File(dir, Config.FILE_NAME) : null;
-        if (cfgFile != null && cfgFile.isFile() && cfgFile.length() > 0 && cfgFile.length() <= MAX_BACKUP_BYTES) {
+        if (cfgFile != null && cfgFile.isFile() && cfgFile.length() > 0 && cfgFile.length() <= 64 * 1024) {
             try {
                 String rawCfg = readText(cfgFile);
                 if (rawCfg != null) {
@@ -128,7 +160,6 @@ final class SettingsBackup {
             }
         }
 
-        // 5. Optional custom remote button mappings (backward compatible optional section in v1 backups)
         SharedPreferences btnPrefs = ctx.getSharedPreferences(ButtonMapper.PREFS_NAME, Context.MODE_PRIVATE);
         JSONObject btnObj = new JSONObject();
         for (Map.Entry<String, ?> e : btnPrefs.getAll().entrySet()) {
@@ -186,114 +217,301 @@ final class SettingsBackup {
         }
     }
 
-    /** Validates and applies a backup JSON payload safely without corrupting existing remote configs. */
-    static Summary importJson(Context ctx, String rawJson) {
-        if (rawJson == null || rawJson.trim().isEmpty()) {
-            return new Summary(false, null, 0, 0, "Empty backup payload");
-        }
+    /** Strictly validates backup JSON schema and constraints without mutating TV state. */
+    static Summary validatePayload(Context ctx, String rawJson) {
         try {
-            JSONObject root = new JSONObject(rawJson);
-            int schema = root.optInt("schema", -1);
-            if (schema != SCHEMA_VERSION) {
-                return new Summary(false, null, 0, 0, "Unsupported backup version");
-            }
+            ParsedBackup parsed = parseAndValidate(ctx, rawJson);
+            return new Summary(true, null, parsed.validatedSettingCount, parsed.orderCount, null);
+        } catch (IllegalArgumentException e) {
+            return new Summary(false, null, 0, 0, e.getMessage());
+        }
+    }
 
-            // Validate order before mutating anything.
-            Order decodedOrder = null;
-            if (root.has("order") && !root.isNull("order")) {
-                decodedOrder = Order.decode(root.optString("order", ""));
-                if (decodedOrder == null) {
-                    return new Summary(false, null, 0, 0, "Invalid tile order in backup");
+    private static ParsedBackup parseAndValidate(Context ctx, String rawJson) {
+        if (rawJson == null || rawJson.trim().isEmpty()) {
+            throw new IllegalArgumentException("Empty backup payload");
+        }
+        if (rawJson.getBytes(StandardCharsets.UTF_8).length > MAX_BACKUP_BYTES) {
+            throw new IllegalArgumentException("Backup payload exceeds 512 KB limit");
+        }
+        final JSONObject root;
+        try {
+            root = new JSONObject(rawJson);
+        } catch (JSONException e) {
+            throw new IllegalArgumentException("Malformed JSON backup");
+        }
+        int schema = root.optInt("schema", -1);
+        if (schema != SCHEMA_VERSION) {
+            throw new IllegalArgumentException("Unsupported backup version");
+        }
+        String appName = root.optString("app", "");
+        if (!appName.isEmpty() && ctx != null && !ctx.getPackageName().equals(appName)) {
+            throw new IllegalArgumentException("Backup belongs to another app");
+        }
+
+        Order decodedOrder = null;
+        if (root.has("order") && !root.isNull("order")) {
+            Object rawOrder = root.opt("order");
+            if (!(rawOrder instanceof String)) {
+                throw new IllegalArgumentException("Invalid tile order type");
+            }
+            decodedOrder = Order.decode((String) rawOrder);
+            if (decodedOrder == null) {
+                throw new IllegalArgumentException("Invalid tile order in backup");
+            }
+        }
+
+        JSONObject settingsObj = root.optJSONObject("settings");
+        if (root.has("settings") && !root.isNull("settings") && settingsObj == null) {
+            throw new IllegalArgumentException("Invalid settings object");
+        }
+        JSONObject typesObj = root.optJSONObject("setting_types");
+        int settingCount = 0;
+        if (settingsObj != null) {
+            if (settingsObj.length() > MAX_SETTINGS_COUNT) {
+                throw new IllegalArgumentException("Too many settings keys in backup");
+            }
+            Iterator<String> it = settingsObj.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                if (!isValidPrefKey(k)) {
+                    throw new IllegalArgumentException("Invalid setting key in backup");
+                }
+                if (Config.SETTINGS_REVISION_KEY.equals(k) || Config.THEME_SIGNATURE_KEY.equals(k)) {
+                    continue;
+                }
+                Object v = settingsObj.opt(k);
+                if (v instanceof String && ((String) v).length() > MAX_STRING_VAL_LENGTH) {
+                    throw new IllegalArgumentException("Setting string value too large");
+                }
+                String type = typesObj != null ? typesObj.optString(k, "") : "";
+                if (!type.isEmpty() && !("bool".equals(type) || "int".equals(type) || "long".equals(type)
+                        || "float".equals(type) || "string".equals(type))) {
+                    throw new IllegalArgumentException("Unsupported setting type in backup");
+                }
+                settingCount++;
+            }
+        }
+
+        Set<String> addedSet = new HashSet<>();
+        Set<String> removedSet = new HashSet<>();
+        boolean hasLib = root.has("library_added") || root.has("library_removed");
+        if (hasLib) {
+            JSONArray libAdded = root.optJSONArray("library_added");
+            JSONArray libRemoved = root.optJSONArray("library_removed");
+            if ((root.has("library_added") && !root.isNull("library_added") && libAdded == null)
+                    || (root.has("library_removed") && !root.isNull("library_removed") && libRemoved == null)) {
+                throw new IllegalArgumentException("Invalid library list in backup");
+            }
+            if (libAdded != null) {
+                for (int i = 0; i < libAdded.length(); i++) {
+                    String pkg = libAdded.optString(i, "").trim();
+                    if (!pkg.isEmpty() && LibraryApps.validPackage(pkg)) addedSet.add(pkg);
                 }
             }
+            if (libRemoved != null) {
+                for (int i = 0; i < libRemoved.length(); i++) {
+                    String pkg = libRemoved.optString(i, "").trim();
+                    if (!pkg.isEmpty() && LibraryApps.validPackage(pkg)) removedSet.add(pkg);
+                }
+            }
+        }
 
-            // 1. Restore launcher_settings safely (replace validated entries cleanly)
+        String compactOverlay = null;
+        if (root.has("config_overlay") && !root.isNull("config_overlay")) {
+            JSONObject overlay = root.optJSONObject("config_overlay");
+            if (overlay == null) {
+                throw new IllegalArgumentException("Invalid config_overlay object");
+            }
+            compactOverlay = overlay.toString();
+            if (compactOverlay.getBytes(StandardCharsets.UTF_8).length > 64 * 1024) {
+                throw new IllegalArgumentException("config_overlay exceeds 64 KB limit");
+            }
+        }
+
+        Map<Integer, String> parsedButtons = null;
+        boolean hasButtons = root.has("button_mappings") && !root.isNull("button_mappings");
+        if (hasButtons) {
+            JSONObject btnObj = root.optJSONObject("button_mappings");
+            if (btnObj == null) {
+                throw new IllegalArgumentException("Invalid button_mappings object");
+            }
+            parsedButtons = ButtonMapper.parseMappingsJson(btnObj);
+        }
+
+        return new ParsedBackup(settingsObj, typesObj, decodedOrder, addedSet, removedSet, hasLib,
+                compactOverlay, parsedButtons, hasButtons, settingCount,
+                decodedOrder != null ? decodedOrder.keys.size() : 0);
+    }
+
+    /** Validates and applies a backup JSON payload atomically with rollback if any store fails. */
+    static Summary importJson(Context ctx, String rawJson) {
+        final ParsedBackup parsed;
+        try {
+            parsed = parseAndValidate(ctx, rawJson);
+        } catch (IllegalArgumentException e) {
+            return new Summary(false, null, 0, 0, e.getMessage());
+        }
+
+        SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
+        Map<String, Object> prevPrefs = new HashMap<>(prefs.getAll());
+        Order prevOrder = Order.load(ctx);
+        Set<String> prevLibAdded = parsed.hasLibrarySection ? new HashSet<>(LibraryApps.load(ctx)) : null;
+        Set<String> prevLibRemoved = parsed.hasLibrarySection ? new HashSet<>(LibraryApps.loadRemoved(ctx)) : null;
+        Map<Integer, String> prevButtons = parsed.hasButtonMappings ? ButtonMapper.snapshotMappings(ctx) : null;
+        File dir = Config.dir(ctx);
+        File cfgFile = dir != null ? new File(dir, Config.FILE_NAME) : null;
+        String prevCfgText = null;
+        boolean hadCfgFile = cfgFile != null && cfgFile.isFile();
+        if (hadCfgFile && cfgFile.length() <= 64 * 1024) {
+            try {
+                prevCfgText = readText(cfgFile);
+            } catch (IOException ignored) {
+            }
+        }
+
+        try {
             int restoredSettings = 0;
-            JSONObject settingsObj = root.optJSONObject("settings");
-            JSONObject typesObj = root.optJSONObject("setting_types");
-            SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
             long nextRev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
             String existingSig = prefs.getString(Config.THEME_SIGNATURE_KEY, null);
             SharedPreferences.Editor ed = prefs.edit();
-            if (settingsObj != null) {
+            if (parsed.settingsObj != null) {
                 ed.clear();
-                Iterator<String> it = settingsObj.keys();
+                Iterator<String> it = parsed.settingsObj.keys();
                 while (it.hasNext()) {
                     String k = it.next();
                     if (k == null || k.isEmpty() || Config.SETTINGS_REVISION_KEY.equals(k)
                             || Config.THEME_SIGNATURE_KEY.equals(k)) continue;
-                    String type = typesObj != null ? typesObj.optString(k, "") : "";
-                    Object v = settingsObj.opt(k);
+                    String type = parsed.typesObj != null ? parsed.typesObj.optString(k, "") : "";
+                    Object v = parsed.settingsObj.opt(k);
+                    if ((Config.WALLPAPER_CHOICE_KEY.equals(k) || Config.SCREENSAVER_WALLPAPER_KEY.equals(k)
+                            || "prev_wallpaper_choice".equals(k)) && v instanceof String) {
+                        v = sanitizeRestoredWallpaperPath(ctx, (String) v);
+                        if (v == null) continue;
+                    }
                     if (putTypedPref(ed, k, type, v)) restoredSettings++;
                 }
             }
 
-            // 2. Restore order.txt atomically
             int restoredOrder = 0;
-            if (decodedOrder != null) {
-                if (Order.save(Order.file(ctx), decodedOrder)) {
-                    restoredOrder = decodedOrder.keys.size();
+            if (parsed.decodedOrder != null) {
+                if (!Order.save(Order.file(ctx), parsed.decodedOrder)) {
+                    throw new IOException("Failed to write tile order");
                 }
+                restoredOrder = parsed.decodedOrder.keys.size();
             }
 
-            // 3. Restore LibraryApps sets cleanly when present
-            JSONArray libAdded = root.optJSONArray("library_added");
-            JSONArray libRemoved = root.optJSONArray("library_removed");
-            if (libAdded != null || libRemoved != null) {
-                Set<String> addedSet = new java.util.HashSet<>();
-                Set<String> removedSet = new java.util.HashSet<>();
-                if (libAdded != null) {
-                    for (int i = 0; i < libAdded.length(); i++) {
-                        String pkg = libAdded.optString(i, "").trim();
-                        if (!pkg.isEmpty()) addedSet.add(pkg);
-                    }
-                }
-                if (libRemoved != null) {
-                    for (int i = 0; i < libRemoved.length(); i++) {
-                        String pkg = libRemoved.optString(i, "").trim();
-                        if (!pkg.isEmpty()) removedSet.add(pkg);
-                    }
-                }
-                LibraryApps.replaceAll(ctx, addedSet, removedSet);
+            if (parsed.hasLibrarySection) {
+                LibraryApps.replaceAll(ctx, parsed.libraryAdded, parsed.libraryRemoved);
             }
 
-            // 4. Restore validated config_overlay JSON if present (compact <= 64 KB) & sync theme signature
-            JSONObject overlay = root.optJSONObject("config_overlay");
-            if (overlay != null) {
-                String compact = overlay.toString();
-                if (compact.getBytes(StandardCharsets.UTF_8).length <= 64 * 1024) {
-                    File dir = Config.dir(ctx);
-                    if (dir != null && (dir.isDirectory() || dir.mkdirs())) {
-                        try {
-                            writeText(new File(dir, Config.FILE_NAME), compact);
-                        } catch (IOException ignored) {
-                        }
-                    }
-                }
+            if (parsed.compactOverlay != null && dir != null && (dir.isDirectory() || dir.mkdirs())) {
+                writeText(new File(dir, Config.FILE_NAME), parsed.compactOverlay);
             }
+
             String sig = Config.currentThemeSignature(ctx);
             if (sig != null) {
                 ed.putString(Config.THEME_SIGNATURE_KEY, sig);
             } else if (existingSig != null) {
                 ed.putString(Config.THEME_SIGNATURE_KEY, existingSig);
             }
-
-            // 5. Restore custom remote button mappings cleanly when present
-            JSONObject btnObj = root.optJSONObject("button_mappings");
-            if (btnObj != null) {
-                ButtonMapper.clearAll(ctx);
-                Map<Integer, String> parsed = ButtonMapper.parseMappingsJson(btnObj);
-                for (Map.Entry<Integer, String> entry : parsed.entrySet()) {
-                    ButtonMapper.setMapping(ctx, entry.getKey(), entry.getValue());
-                }
+            if (!ed.putLong(Config.SETTINGS_REVISION_KEY, nextRev).commit()) {
+                throw new IOException("Failed to commit restored preferences");
             }
 
-            ed.putLong(Config.SETTINGS_REVISION_KEY, nextRev).apply();
+            if (parsed.hasButtonMappings) {
+                ButtonMapper.replaceAll(ctx, parsed.buttonMappings);
+            }
+
             Config.invalidateCache();
+            WallpaperCache.clear();
             UiFeedback.refresh(ctx);
+            HomeKeyService.reloadConfigFromHost();
+            InputKeyService.reloadConfigFromHost();
+            WallpaperSyncService.notifyLauncher(ctx);
             return new Summary(true, null, restoredSettings, restoredOrder, null);
         } catch (Exception e) {
-            return new Summary(false, null, 0, 0, e.getMessage());
+            rollback(ctx, prefs, prevPrefs, prevOrder, prevLibAdded, prevLibRemoved, prevButtons, cfgFile, hadCfgFile, prevCfgText);
+            return new Summary(false, null, 0, 0, e.getMessage() != null ? e.getMessage() : "Restore failed");
+        }
+    }
+
+    private static void rollback(Context ctx, SharedPreferences prefs, Map<String, Object> prevPrefs,
+                                 Order prevOrder, Set<String> prevLibAdded, Set<String> prevLibRemoved,
+                                 Map<Integer, String> prevButtons, File cfgFile,
+                                 boolean hadCfgFile, String prevCfgText) {
+        try {
+            SharedPreferences.Editor ed = prefs.edit().clear();
+            for (Map.Entry<String, Object> e : prevPrefs.entrySet()) {
+                putTypedPref(ed, e.getKey(), "", e.getValue());
+            }
+            ed.commit();
+        } catch (Throwable ignored) {
+        }
+        if (prevOrder != null) {
+            try {
+                Order.save(Order.file(ctx), prevOrder);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (prevLibAdded != null && prevLibRemoved != null) {
+            try {
+                LibraryApps.replaceAll(ctx, prevLibAdded, prevLibRemoved);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (cfgFile != null) {
+            try {
+                if (hadCfgFile && prevCfgText != null) {
+                    writeText(cfgFile, prevCfgText);
+                } else if (!hadCfgFile && cfgFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    cfgFile.delete();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (prevButtons != null) {
+            try {
+                ButtonMapper.replaceAll(ctx, prevButtons);
+            } catch (Throwable ignored) {
+            }
+        }
+        Config.invalidateCache();
+    }
+
+    static boolean isValidPrefKey(String key) {
+        if (key == null || key.isEmpty() || key.length() > MAX_KEY_LENGTH || key.contains("..")) return false;
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i);
+            if (c < 0x20 || c >= 0x7F) return false;
+        }
+        return true;
+    }
+
+    /** Ensures restored wallpaper paths do not escape app storage or point to missing files on disk. */
+    static String sanitizeRestoredWallpaperPath(Context ctx, String path) {
+        if (path == null) return null;
+        String trimmed = path.trim();
+        if (trimmed.isEmpty()) return null;
+        if ("none".equals(trimmed)) return "none";
+        if (trimmed.contains("..") || trimmed.indexOf('\0') >= 0) return null;
+        File f = new File(trimmed);
+        try {
+            String canonical = f.getCanonicalPath();
+            boolean inAppDir = false;
+            File appExt = ctx != null ? Config.dir(ctx) : null;
+            File appInt = ctx != null ? ctx.getFilesDir() : null;
+            if (appExt != null && canonical.startsWith(appExt.getCanonicalPath() + File.separator)) {
+                inAppDir = true;
+            }
+            if (appInt != null && canonical.startsWith(appInt.getCanonicalPath() + File.separator)) {
+                inAppDir = true;
+            }
+            if (!inAppDir) return null;
+            return (f.isFile() && f.length() > 0) ? f.getAbsolutePath() : null;
+        } catch (IOException e) {
+            return null;
         }
     }
 

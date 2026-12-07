@@ -13,4 +13,10 @@ final class MemoryTrimPolicy {
                 || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
                 || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL;
     }
+
+    /** Secondary overlay/screensaver caches can release on ordinary UI_HIDDEN while keeping Home warm. */
+    static boolean shouldTrimSecondaryCaches(int level, boolean homeStarted) {
+        if (homeStarted) return false;
+        return level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN || shouldRelease(level, false);
+    }
 }

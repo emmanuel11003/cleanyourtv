@@ -1,0 +1,47 @@
+# CleanYourTV v8.4.1 — Quick Settings & Performance Release Notes
+
+**Release Name:** CleanYourTV v8.4.1  
+**Version:** `8.4.1` (`versionCode 86`)  
+**Package ID:** `com.gathin.tvhome` (in-place upgrade compatible with `v8.2` – `v8.4.0`)  
+**Minimum SDK:** Android 8.0 Oreo (`minSdk 26`), Target SDK `34`  
+**Release APK (`CleanYourTV-v8.4.1.apk`):** `742,993` bytes (`725.58 KiB`, under `800 KiB` target and `< 1,000,000 B` CI gate)  
+**Verified APK SHA-256:** `FCAF9C8A726CFF05B05D548444B119E75EC474BD28486273958332D2B97B855C`  
+**Signing Certificate SHA-256:** `fe9ddd8525d00a2d8dee7381845bc761e8923b9b3cacf93d85153f320f00c6f0` *(preserved)*
+
+---
+
+## What Changed in v8.4.1
+
+### 1. Quick Settings — 8 New Optional ON/OFF Switches (`QuickToggle.java`, `QuickSettingsActivity.java`, `QuickSettingsPrefs.java`)
+- Integrated `feature/quick-toggles` onto the hardened `v8.4.0` baseline while preserving every security, migration, and performance fix.
+- All **18 optional controls** (10 default tiles + 8 new optional switches opt-in inside **Edit Controls**) are supported cleanly without changing existing user layouts by default:
+  - **Interface Sounds** (`ui_focus_sounds`)
+  - **Always Show App Names** (`always_show_names`)
+  - **Greeting** (`show_greeting`)
+  - **Wallpaper Captions** (`wallpaper_captions`)
+  - **Dock Ambient Glow** (`ambient_glow`)
+  - **Tile Focus Glow** (`app_glow`)
+  - **Home Network Button** (`show_network_pill`)
+  - **Memory Statistics** (`show_stats`)
+- Tapping any enabled switch tile in the 2-column Quick Settings grid updates live `On` / `Off` state and synchronizes bidirectionally with full Launcher Settings using the exact same `SharedPreferences` keys (`ON_TV_CHOICE_KEYS`).
+- Toggling **Interface Sounds** refreshes `UiFeedback` directly without unnecessarily bumping `SETTINGS_REVISION_KEY` or recreating `MainActivity`.
+- Updated Quick Settings 2-column tile title wrapping (`11.5sp`, up to `2` lines inside uniform `56dp` rows) so longer labels (`Wallpaper captions`, `Network button`, `Interface Sounds`) display cleanly with zero ellipsis truncation.
+
+### 2. Edit Controls — D-Pad Tile Rearrangement (`QuickSettingsActivity.java`, `QuickSettingsGrid.java`, `QuickSettingsPrefs.java`)
+- **Rearrange tiles** toggle in **Edit Controls** lets users reorder visible primary tiles cleanly:
+  - **Up / Down** selects a tile row.
+  - **Left / Right** moves the tile earlier/later (RTL-aware matching 2-column layout), saving immediately via `QuickSettingsPrefs.saveOrder`.
+  - **OK** plays click feedback and finishes rearranging back to Edit Controls visibility switches; **Back** exits safely to Quick Settings restoring focus onto the moved tile (`QuickSettingsGrid.resolveRestoreTileId`).
+  - Preserves hidden tile positions in `qs_tile_order`, keeps **Notifications** anchored in its dedicated bottom strip (`CANONICAL_ORDER`), keeps Home app rearrangement (`Order`) independent, and participates cleanly in JSON backup/restore (`Config.ON_TV_CHOICE_KEYS`).
+  - Performs in-place neighbor row swapping (`swapRearrangeRowViews`) with zero view rebuild, zero focus drop, and zero scroll jumps inside `ScrollView`.
+
+### 3. Performance, Batch I/O & Regression Coverage
+- Batched Quick Settings Wi-Fi, Bluetooth, and RAM badge queries into a single detached `LauncherExecutors.io()` job and main-thread post (`QuickSettingsActivity.refreshTileBadges`).
+- Eliminated duplicate tile drawable application during `QuickSettingsActivity.buildGridTile` for switch tiles, added `O(1)` lookup in `QuickToggle.find`, and fast-pathed empty saved order decoding via static `CANONICAL_ORDER`.
+- Expanded JVM unit test suites in [`QuickSettingsGridTest.java`](launcher/app/src/test/java/com/gathin/tvhome/QuickSettingsGridTest.java), [`VolumeKeysTest.java`](launcher/app/src/test/java/com/gathin/tvhome/VolumeKeysTest.java), and [`SecurityAndMigrationTest.java`](launcher/app/src/test/java/com/gathin/tvhome/SecurityAndMigrationTest.java) to **406** passing tests (`0` failures) plus **0** Android lint errors.
+
+### 4. Long-Press Volume Repeat (`VolumeKeys.java`, `HomeKeyService.java`, `InputKeyService.java`, `Config.java`)
+- Added opt-in **Long-Press Volume Repeat** (`volume_hold_repeat`, off by default in `config.xml`, exposed in **System → Advanced → Device Compatibility** and backed up via `Config.ON_TV_CHOICE_KEYS`).
+- Passes initial Volume Up/Down short taps and releases through cleanly (`+/-1`), while holding Volume Up continuously increases volume and holding Volume Down continuously decreases volume every `70 ms` after `350 ms` (deduplicated across both accessibility helpers) when volume key events reach accessibility services.
+
+See [PERF_REPORT_V8_4_1.md](PERF_REPORT_V8_4_1.md) for the measured before/after benchmark on the Haier MatrixTV DE.

@@ -472,8 +472,8 @@ public final class LauncherSettingsActivity extends Activity {
             return;
         }
         boolean rtl = getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-        long dur = config.reducedMotion ? Motion.REDUCED_MS
-                : (direction > 0 ? Motion.SETTINGS_NAV_FWD_MS : Motion.SETTINGS_NAV_BACK_MS);
+        long dur = Motion.scaleDuration(config.reducedMotion ? Motion.REDUCED_MS
+                : (direction > 0 ? Motion.SETTINGS_NAV_FWD_MS : Motion.SETTINGS_NAV_BACK_MS));
         if (rightPane != null) {
             rightPane.animate().cancel();
             rightPane.setAlpha(0f);
@@ -913,7 +913,9 @@ public final class LauncherSettingsActivity extends Activity {
                 getString(R.string.ui_sounds_summary), v -> {
                     choices.edit().putBoolean(UiFeedback.KEY_UI_SOUNDS, v).apply();
                     UiFeedback.refresh(this);
-                    markChanged();
+                    Config.invalidateCache();
+                    config = Config.load(this);
+                    anyChange = true;
                 });
 
         addNavRow("sec_glass_glow", R.drawable.ic_picture, "Glass & Glow Effects", null,
@@ -1430,7 +1432,7 @@ public final class LauncherSettingsActivity extends Activity {
                     markChanged();
                 });
         addSwitchRow("sw_home_picker_tile", "Show Default Home Shortcut", config.showHomeSettingsShortcut,
-                "Include a Default Home picker shortcut inside top-bar menu.", v -> {
+                "Show a Default Home picker tile on the Home screen when multiple launchers are installed.", v -> {
                     choices.edit().putBoolean("show_home_settings_shortcut", v).apply();
                     markChanged();
                 });
@@ -1480,7 +1482,7 @@ public final class LauncherSettingsActivity extends Activity {
 
     private void buildEditQsControlsScreen() {
         Set<String> hidden = QuickSettingsPrefs.loadHiddenTiles(this);
-        for (String tileId : QuickSettingsPrefs.ALL_TILES) {
+        for (String tileId : QuickSettingsPrefs.loadOrder(this)) {
             final String id = tileId;
             boolean vis = QuickSettingsPrefs.isTileVisible(hidden, id);
             addSwitchRow("qs_tile_" + id, labelForQuickTile(id), vis,
@@ -1546,13 +1548,22 @@ public final class LauncherSettingsActivity extends Activity {
         addSliderRow("pick_ss_dim", R.drawable.ic_screensaver, "Screensaver Dimming", config.clockWallpaperDim,
                 0, 90, 10, "%", "Darken wallpaper behind the Screen Saver clock.", val -> {
                     choices.edit().putInt("clock_wallpaper_dim", val).apply();
+                    WallpaperCache.clearSlot(WallpaperCache.SLOT_SCREENSAVER);
                     markChanged();
                 });
 
         addSwitchRow("sw_ss_glow", R.drawable.ic_screensaver, "Ambient Color Glow", config.clockGlow,
                 "Slowly shifting ambient glow when using Glow mode.", v -> {
-                    choices.edit().putBoolean("clock_glow", v).apply();
+                    SharedPreferences.Editor ed = choices.edit().putBoolean("clock_glow", v);
+                    String bg = effectiveScreensaverBg();
+                    if (!v && "glow".equals(bg)) {
+                        ed.putString(Config.SCREENSAVER_BG_KEY, "black");
+                    } else if (v && "black".equals(bg)) {
+                        ed.putString(Config.SCREENSAVER_BG_KEY, "glow");
+                    }
+                    ed.apply();
                     markChanged();
+                    updateInlineRowValue("ss_bg", currentScreensaverBgLabel());
                 });
 
         addSwitchRow("sw_ss_back_clock", R.drawable.ic_remote, "Back on Home Opens Screen Saver", config.backOpensClock,
@@ -1871,6 +1882,7 @@ public final class LauncherSettingsActivity extends Activity {
                     choices.edit()
                             .putString(Config.STARTUP_DEST_KEY, next)
                             .putBoolean("boot_to_live_tv", Config.STARTUP_LIVE_TV.equals(next))
+                            .putBoolean("open_on_start_choice", Config.STARTUP_APP.equals(next))
                             .apply();
                     markChanged();
                     return startupDestLabel();
@@ -1938,6 +1950,7 @@ public final class LauncherSettingsActivity extends Activity {
             choices.edit()
                     .putString(Config.STARTUP_DEST_KEY, Config.STARTUP_HOME)
                     .putBoolean("boot_to_live_tv", false)
+                    .putBoolean("open_on_start_choice", false)
                     .apply();
             markChanged();
             popScreen();
@@ -1946,6 +1959,7 @@ public final class LauncherSettingsActivity extends Activity {
             choices.edit()
                     .putString(Config.STARTUP_DEST_KEY, Config.STARTUP_LIVE_TV)
                     .putBoolean("boot_to_live_tv", true)
+                    .putBoolean("open_on_start_choice", false)
                     .apply();
             markChanged();
             popScreen();
@@ -1973,7 +1987,7 @@ public final class LauncherSettingsActivity extends Activity {
                         .apply();
                 OpenOnStart.skipThisBoot(this);
                 markChanged();
-                popScreen();
+                if (navStack.size() > 2) navStack.remove(navStack.size() - 1);
                 popScreen();
             });
         }
@@ -2020,6 +2034,11 @@ public final class LauncherSettingsActivity extends Activity {
         addSwitchRow("compat_vol_pause", "Pause Key Filter on Volume", config.volumePausesFilter,
                 "Briefly pause key filtering after volume presses.", v -> {
                     choices.edit().putBoolean("volume_pauses_filter", v).apply();
+                    markChangedAndSyncHelpers();
+                });
+        addSwitchRow("compat_vol_hold_repeat", "Long-Press Volume Repeat", config.volumeHoldRepeat,
+                "Keep +/-1 short press and smoothly repeat while holding Volume Up or Down.", v -> {
+                    choices.edit().putBoolean("volume_hold_repeat", v).apply();
                     markChangedAndSyncHelpers();
                 });
         addSwitchRow("compat_ch_ignore", "Ignore Channel Keys on Home", config.homeIgnoreChannelKeys,
@@ -2447,9 +2466,9 @@ public final class LauncherSettingsActivity extends Activity {
         long rev = choices.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
         choices.edit().putLong(Config.SETTINGS_REVISION_KEY, rev).apply();
         Config.invalidateCache();
-        WallpaperCache.clear();
         config = Config.load(this);
         animateTransitions = config.animations && !config.reducedMotion;
+        Motion.setAnimationScale(config.animationScale);
     }
 
     /** Updates row/backdrop visuals in-place (e.g. Appearance/Reduce Transparency) without rebuilding views or moving focus. */
@@ -2681,9 +2700,10 @@ public final class LauncherSettingsActivity extends Activity {
     private void copyPickedWallpaper(Uri uri, String prefKey, String fileName, boolean isScreensaver) {
         pendingFocusKey = null;
         pendingScrollY = -1;
+        final Context appCtx = getApplicationContext();
         LauncherExecutors.io().execute(() -> {
-            File dir = Config.dir(this);
-            File targetDir = dir != null && (dir.isDirectory() || dir.mkdirs()) ? dir : getFilesDir();
+            File dir = Config.dir(appCtx);
+            File targetDir = dir != null && (dir.isDirectory() || dir.mkdirs()) ? dir : appCtx.getFilesDir();
             if (targetDir == null) {
                 LauncherExecutors.main().post(() -> {
                     if (!isFinishing() && !isDestroyed()) {
@@ -2697,7 +2717,7 @@ public final class LauncherSettingsActivity extends Activity {
             File tmp = new File(targetDir, fileName + ".tmp");
             int errResId = 0;
             String errMsg = null;
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
+            try (InputStream in = appCtx.getContentResolver().openInputStream(uri)) {
                 if (in == null) {
                     errResId = R.string.wallpaper_open_error;
                 } else {
@@ -2714,17 +2734,9 @@ public final class LauncherSettingsActivity extends Activity {
                             out.write(buf, 0, read);
                         }
                     }
-                    if (errResId == 0) {
-                        BitmapFactory.Options bounds = new BitmapFactory.Options();
-                        bounds.inJustDecodeBounds = true;
-                        BitmapFactory.decodeFile(tmp.getPath(), bounds);
-                        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-                        int sample = WallpaperSize.sampleSize(bounds.outWidth, bounds.outHeight, dm.widthPixels, dm.heightPixels);
-                        if (bounds.outWidth <= 0 || bounds.outHeight <= 0
-                                || !WallpaperSize.accepted(bounds.outWidth / sample, bounds.outHeight / sample)) {
-                            tmp.delete();
-                            errResId = R.string.wallpaper_invalid_image;
-                        }
+                    if (errResId == 0 && !WallpaperSyncService.isSafeImageFile(appCtx, tmp)) {
+                        tmp.delete();
+                        errResId = R.string.wallpaper_invalid_image;
                     }
                     if (errResId == 0) {
                         synchronized (WallpaperSyncService.FILE_LOCK) {
@@ -2736,7 +2748,7 @@ public final class LauncherSettingsActivity extends Activity {
                                 tmp.delete();
                                 errResId = R.string.wallpaper_finalize_error;
                             } else {
-                                WallpaperSyncService.removeAlternateCustomFile(this, isScreensaver, dst);
+                                WallpaperSyncService.removeAlternateCustomFile(appCtx, isScreensaver, dst);
                             }
                         }
                     }
@@ -2766,11 +2778,15 @@ public final class LauncherSettingsActivity extends Activity {
                             .remove(PREV_WALLPAPER_KEY);
                 }
                 ed.apply();
+                WallpaperCache.clearSlot(isScreensaver ? WallpaperCache.SLOT_SCREENSAVER : WallpaperCache.SLOT_HOME);
                 markChanged();
                 WallpaperSyncService.notifyLauncher(this);
                 Toast.makeText(this, R.string.wallpaper_applied, Toast.LENGTH_SHORT).show();
                 String targetKey = isScreensaver ? "sswp_custom" : "wp_custom_saved";
-                renderCurrentScreen(targetKey, settingsScroll != null ? settingsScroll.getScrollY() : 0);
+                String expectedScreen = isScreensaver ? SCR_SS_WALLPAPER_PICKER : SCR_WALLPAPER_PICKER;
+                if (expectedScreen.equals(currentFrame().id)) {
+                    renderCurrentScreen(targetKey, settingsScroll != null ? settingsScroll.getScrollY() : 0);
+                }
             });
         });
     }
@@ -3047,6 +3063,8 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private String labelForQuickTile(String id) {
+        QuickToggle toggle = QuickToggle.find(id);
+        if (toggle != null) return getString(toggle.label);
         switch (id) {
             case QuickSettingsPrefs.TILE_SCREENSAVER: return getString(R.string.tile_screensaver);
             case QuickSettingsPrefs.TILE_INPUTS: return getString(R.string.tile_inputs);

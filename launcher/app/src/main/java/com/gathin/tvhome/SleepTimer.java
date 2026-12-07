@@ -101,7 +101,7 @@ public final class SleepTimer extends BroadcastReceiver {
         if (ctx.getPackageManager().resolveActivity(dream, 0) == null) dream = new Intent(ctx, ClockActivity.class);
         try {
             ctx.startActivity(dream.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        } catch (RuntimeException ignored) {
+        } catch (Throwable ignored) {
         }
     }
 }
