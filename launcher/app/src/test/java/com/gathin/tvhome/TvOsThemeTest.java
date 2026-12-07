@@ -160,4 +160,26 @@ public class TvOsThemeTest {
         assertEquals(0x20, AdaptiveGlassDrawable.scaleAlpha(0x40FFFFFF, 128));
         assertEquals(0, AdaptiveGlassDrawable.scaleAlpha(0x40FFFFFF, 0));
     }
+
+    @Test
+    public void quickSettingsTilesUseUniformSurfaceAndIconForOnAndOff() {
+        TvOsTheme.Palette[] palettes = {
+                TvOsTheme.DARK_GLASS, TvOsTheme.DARK_OPAQUE,
+                TvOsTheme.LIGHT_GLASS, TvOsTheme.LIGHT_OPAQUE
+        };
+        for (TvOsTheme.Palette p : palettes) {
+            assertEquals(p.tileTop, AppleTvUi.qsTileRestFill(p, AppleTvUi.QS_STATE_ACTIVE));
+            assertEquals(
+                    AppleTvUi.qsTileRestFill(p, AppleTvUi.QS_STATE_NORMAL),
+                    AppleTvUi.qsTileRestFill(p, AppleTvUi.QS_STATE_ACTIVE));
+            assertEquals(p.tileBorder, AppleTvUi.qsTileRestBorder(p, AppleTvUi.QS_STATE_ACTIVE));
+            assertEquals(
+                    AppleTvUi.qsTileRestBorder(p, AppleTvUi.QS_STATE_NORMAL),
+                    AppleTvUi.qsTileRestBorder(p, AppleTvUi.QS_STATE_ACTIVE));
+            assertEquals(p.iconPrimary, AppleTvUi.qsTileIconRestColor(p, AppleTvUi.QS_STATE_ACTIVE));
+            assertEquals(
+                    AppleTvUi.qsTileIconRestColor(p, AppleTvUi.QS_STATE_NORMAL),
+                    AppleTvUi.qsTileIconRestColor(p, AppleTvUi.QS_STATE_ACTIVE));
+        }
+    }
 }

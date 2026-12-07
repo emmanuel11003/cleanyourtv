@@ -226,6 +226,21 @@ final class AppleTvUi {
     static final int QS_STATE_ACTIVE = 1;
     static final int QS_STATE_UNAVAILABLE = 2;
 
+    static int qsTileRestFill(TvOsTheme.Palette p, int state) {
+        return p.tileTop;
+    }
+
+    static int qsTileRestBorder(TvOsTheme.Palette p, int state) {
+        return p.tileBorder;
+    }
+
+    static int qsTileIconRestColor(TvOsTheme.Palette p, int state) {
+        if (state == QS_STATE_UNAVAILABLE) {
+            return p.light ? p.textDisabled : p.textMuted;
+        }
+        return p.iconPrimary;
+    }
+
     static ColorStateList qsTileTitleColors(TvOsTheme.Palette p, int state) {
         if (state == QS_STATE_UNAVAILABLE) {
             return cachedColorState(p.id, 9, p.textFocused, p.textSecondary);
@@ -244,11 +259,8 @@ final class AppleTvUi {
     }
 
     static ColorStateList qsTileIconColors(TvOsTheme.Palette p, int state) {
-        if (state == QS_STATE_ACTIVE) {
-            return cachedColorState(p.id, 12, p.textFocused, p.accent);
-        }
         if (state == QS_STATE_UNAVAILABLE) {
-            return cachedColorState(p.id, 13, p.textFocused, p.light ? p.textDisabled : p.textMuted);
+            return cachedColorState(p.id, 13, p.textFocused, qsTileIconRestColor(p, state));
         }
         return tileIconColors(p);
     }
@@ -408,38 +420,7 @@ final class AppleTvUi {
     }
 
     static Drawable qsTileDrawable(Context ctx, TvOsTheme.Palette p, int state) {
-        int kind = state == QS_STATE_ACTIVE ? 17 : (state == QS_STATE_UNAVAILABLE ? 18 : 16);
-        return obtainCachedDrawable(ctx, p.id, kind, () -> {
-            float r = dp(ctx, TvOsTheme.TILE_RADIUS_DP);
-            int border = Math.max(1, dp(ctx, 1));
-
-            GradientDrawable focused = new GradientDrawable();
-            focused.setColor(p.rowFocusFill);
-            focused.setCornerRadius(r);
-
-            GradientDrawable pressed = new GradientDrawable();
-            pressed.setColor(p.cardPressed);
-            pressed.setCornerRadius(r);
-
-            GradientDrawable rest = new GradientDrawable();
-            if (state == QS_STATE_ACTIVE) {
-                rest.setColor(p.light ? p.sliderTrack : p.accentFill);
-                rest.setStroke(border, p.secondaryAccent);
-            } else if (state == QS_STATE_UNAVAILABLE) {
-                rest.setColor(p.groupBg);
-                rest.setStroke(border, p.dividerColor);
-            } else {
-                rest.setColor(p.tileTop);
-                rest.setStroke(border, p.tileBorder);
-            }
-            rest.setCornerRadius(r);
-
-            StateListDrawable sld = new StateListDrawable();
-            sld.addState(new int[]{android.R.attr.state_pressed}, pressed);
-            sld.addState(new int[]{android.R.attr.state_focused}, focused);
-            sld.addState(new int[]{}, rest);
-            return sld;
-        });
+        return tileDrawable(ctx, p);
     }
 
     /** 10dp softly rounded rectangular button (action buttons, header buttons, confirmation actions). */
