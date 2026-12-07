@@ -79,6 +79,27 @@ public class QuickSettingsGridTest {
     }
 
     @Test
+    public void rearrangeFocusRestoresAndAllEightSwitchesShareKeys() {
+        List<String> order = QuickSettingsPrefs.decodeOrder(
+                QuickToggle.STATS.key + ",screensaver," + QuickToggle.SOUNDS.key);
+        Set<String> choices = new HashSet<>(QuickSettingsPrefs.decodeSet("+" + QuickToggle.STATS.key));
+        assertTrue(QuickSettingsGrid.move(order, choices, "screensaver", -1));
+        List<String> visible = QuickSettingsGrid.visibleTilesInDisplayOrder(choices, order);
+        assertEquals("screensaver", visible.get(0));
+        assertEquals(QuickToggle.STATS.key, visible.get(1));
+        assertEquals("screensaver", QuickSettingsGrid.resolveRestoreTileId("screensaver", visible, order));
+        assertEquals(8, QuickToggle.values().length);
+        assertEquals(UiFeedback.KEY_UI_SOUNDS, QuickToggle.SOUNDS.key);
+        assertEquals("always_show_names", QuickToggle.NAMES.key);
+        assertEquals("show_greeting", QuickToggle.GREETING.key);
+        assertEquals("wallpaper_captions", QuickToggle.CAPTIONS.key);
+        assertEquals("ambient_glow", QuickToggle.DOCK.key);
+        assertEquals("app_glow", QuickToggle.FOCUS.key);
+        assertEquals("show_network_pill", QuickToggle.NETWORK.key);
+        assertEquals("show_stats", QuickToggle.STATS.key);
+    }
+
+    @Test
     public void defaultTilesVisibleIncompleteLastRowNavigation() {
         Set<String> hidden = Collections.emptySet();
         List<String> primary = QuickSettingsGrid.primaryTiles(hidden);

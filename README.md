@@ -1,11 +1,11 @@
-# CleanYourTV for Haier MatrixTV (v8.4.0 — Stability, Performance & Security Edition)
+# CleanYourTV for Haier MatrixTV (v8.4.1 — Quick Settings & Performance Edition)
 
 This is Emmanuel J Joseph’s fork of [Gathin’s CleanYourTV](https://github.com/Gathin23/cleanyourtv) (full credit to [@Gathin23](https://github.com/Gathin23) for the original launcher, debloat tools, safety architecture, and TV compatibility list). The upstream project provides the launcher, device lists and tools for configuring Android TV over ADB. This fork adapts launcher navigation, remote-button handling, the classic `v8.2` frosted-glass Home Screen paired with **Native Blue** Dark/Light/Automatic Settings, Haier-style sliders, two-column Quick Settings, verified custom wallpaper picking, and hardware-tuned performance for the 55-inch Haier MatrixTV DE running Android 14 (`mt5896`).
 
 This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Android manifest](launcher/app/src/main/AndroidManifest.xml) declares the `INTERNET` permission solely for the on-demand [wallpaper transfer service](launcher/app/src/main/java/com/gathin/tvhome/WallpaperSyncService.java), gated behind manual server start, a 6-digit pairing PIN, session tokens, LAN-only client filtering, CSRF/Host guards, and a 5-minute idle timeout.
 
-> **Latest Release (`v8.4.0`, `versionCode 85`):** `tvhome-v8.4.0-release.apk` (`734,801` bytes · SHA-256 `AA8BB1E6D986EAD8ABEE05693A96DB85375ADCB8DCD35F3A4698376FB86FD175` · [v8.4.0 Release Notes](V8_4_0_RELEASE_NOTES.md) · [v8.4.0 Performance Report](PERF_REPORT_V8_4_0.md) · [Changelog](CHANGELOG.md))  
-> **Previous (`v8.3.1`):** [tvhome-v8.3.1-release.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.3.1/tvhome-v8.3.1-release.apk) (`730,873` bytes · [Release Notes](V8_3_1_RELEASE_NOTES.md) · [Performance Report](PERF_REPORT_V8_3_1.md)) · Earlier [v8.3 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.3) · [v8.2 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.2)
+> **Latest Release (`v8.4.1`, `versionCode 86`):** `CleanYourTV-v8.4.1.apk` (`742,993` bytes · SHA-256 `FCAF9C8A726CFF05B05D548444B119E75EC474BD28486273958332D2B97B855C` · [v8.4.1 Release Notes](V8_4_1_RELEASE_NOTES.md) · [v8.4.1 Performance Report](PERF_REPORT_V8_4_1.md) · [Changelog](CHANGELOG.md))  
+> **Previous:** [v8.4.0 Release Notes](V8_4_0_RELEASE_NOTES.md) · [tvhome-v8.3.1-release.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.3.1/tvhome-v8.3.1-release.apk) (`730,873` bytes · [Release Notes](V8_3_1_RELEASE_NOTES.md)) · [v8.3 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.3) · [v8.2 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.2)
 
 ## What changes on the Haier remote
 
@@ -16,12 +16,14 @@ This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Androi
 | Physical **TV** button | Opens Live TV (`com.cltv.hybrid`). |
 | **Inputs** on the home screen | Opens the launcher's own source picker. |
 
-## Live TV Screenshots (v8.3.1 on Haier MatrixTV DE)
+## Live TV Screenshots (v8.4.1 & v8.3.1 on Haier MatrixTV DE)
 
-| Home Screen (Default Wallpaper & Glass Dock) | Home App Grid (TopFade & Deferred Art) |
+| Home Screen (v8.4.1 Glass Dock & Custom Wallpaper) | Quick Settings & Edit Controls (v8.4.1 Two-Column Overlay) |
 | :---: | :---: |
-| <img src="docs/screenshots/v8.3.1-home.png" width="380" alt="v8.3.1 Home Screen"> | <img src="docs/screenshots/v8.3.1-home-grid.png" width="380" alt="v8.3.1 Home App Grid"> |
-| **Two-Column Quick Settings (Gear Key)** | **Quick Settings Edit Controls (ON/OFF Toggles)** |
+| <img src="docs/screenshots/v8.4.1-home.png" width="380" alt="v8.4.1 Home Screen"> | <img src="docs/screenshots/v8.4.1-quick-settings.png" width="380" alt="v8.4.1 Quick Settings Overlay"> |
+| **Rearrange Tiles in Edit Controls (v8.4.1 D-Pad Reorder)** | **Home App Grid (TopFade & Deferred Art)** |
+| <img src="docs/screenshots/v8.4.1-rearrange-tiles.png" width="380" alt="v8.4.1 Rearrange Tiles in Edit Controls"> | <img src="docs/screenshots/v8.3.1-home-grid.png" width="380" alt="v8.3.1 Home App Grid"> |
+| **Two-Column Quick Settings (v8.3.1 Gear Key)** | **Quick Settings Edit Controls (ON/OFF Toggles)** |
 | <img src="docs/screenshots/v8.3.1-quick-settings.png" width="380" alt="v8.3.1 Quick Settings Overlay"> | <img src="docs/screenshots/v8.3.1-qs-edit-controls.png" width="380" alt="v8.3.1 Quick Settings Edit Controls"> |
 | **Sleep Timer Overlay** | **Built-in Notification Center** |
 | <img src="docs/screenshots/v8.3.1-sleep-timer.png" width="380" alt="v8.3.1 Sleep Timer Overlay"> | <img src="docs/screenshots/v8.3.1-notification-center.png" width="380" alt="v8.3.1 Notification Center"> |

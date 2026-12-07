@@ -13,8 +13,8 @@ android {
         applicationId providers.gradleProperty('launcherApplicationId').getOrElse('com.gathin.tvhome')
         minSdk 26
         targetSdk 34
-        versionCode 85
-        versionName '8.4.0'
+        versionCode 86
+        versionName '8.4.1'
         resourceConfigurations += [
                 'en', 'nb', 'de', 'ca', 'es', 'b+es+419', 'fr', 'ru', 'zh-rCN', 'zh-rTW',
                 'th', 'b+sr+Latn', 'pl', 'ar', 'iw', 'tr', 'pt', 'pt-rPT', 'fi', 'vi',
@@ -159,12 +159,14 @@ tasks.register('optimizeReleaseApk') {
                 throw new GradleException("Signing certificate mismatch! Expected ${expectedSha}, got ${actualSha}. Pass -PallowSigningKeyRotation=true to rotate intentionally.")
             }
         }
+        def releaseApkOut = new File(apkDir.get().asFile, "CleanYourTV-v${android.defaultConfig.versionName}.apk")
+        java.nio.file.Files.copy(out.toPath(), releaseApkOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         def namedOut = new File(apkDir.get().asFile, "CleanYourTV-v${android.defaultConfig.versionName}-NativeBlue.apk")
         java.nio.file.Files.copy(out.toPath(), namedOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         def stableOut = new File(apkDir.get().asFile, "tvhome-release-optimized.apk")
         java.nio.file.Files.copy(out.toPath(), stableOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         logger.lifecycle("CleanYourTV v${android.defaultConfig.versionName}: ${out} (${out.length()} bytes, gate 1000000)")
-        logger.lifecycle("CleanYourTV Named APK: ${namedOut} (${namedOut.length()} bytes)")
+        logger.lifecycle("CleanYourTV Release APK: ${releaseApkOut} (${releaseApkOut.length()} bytes)")
         if (out.length() > 1000000) throw new GradleException("APK size gate exceeded: ${out.length()} > 1000000 bytes")
     }
 }

@@ -18,7 +18,6 @@ enum QuickToggle {
     final int viewId;
     final int label;
     final int icon;
-    private static final QuickToggle[] SWITCHES = values();
 
     QuickToggle(String key, int viewId, int label, int icon) {
         this.key = key;
@@ -28,10 +27,18 @@ enum QuickToggle {
     }
 
     static QuickToggle find(String id) {
-        for (QuickToggle toggle : SWITCHES) {
-            if (toggle.key.equals(id)) return toggle;
+        if (id == null) return null;
+        switch (id) {
+            case UiFeedback.KEY_UI_SOUNDS: return SOUNDS;
+            case "always_show_names": return NAMES;
+            case "show_greeting": return GREETING;
+            case "wallpaper_captions": return CAPTIONS;
+            case "ambient_glow": return DOCK;
+            case "app_glow": return FOCUS;
+            case "show_network_pill": return NETWORK;
+            case "show_stats": return STATS;
+            default: return null;
         }
-        return null;
     }
 
     boolean enabled(Context context, Config config) {
@@ -50,8 +57,12 @@ enum QuickToggle {
 
     void setEnabled(Context context, boolean enabled) {
         SharedPreferences prefs = context.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
-        long revision = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L);
-        prefs.edit().putBoolean(key, enabled).putLong(Config.SETTINGS_REVISION_KEY, revision + 1).apply();
+        SharedPreferences.Editor editor = prefs.edit().putBoolean(key, enabled);
+        if (this != SOUNDS) {
+            long revision = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L);
+            editor.putLong(Config.SETTINGS_REVISION_KEY, revision + 1);
+        }
+        editor.apply();
         if (this == SOUNDS) UiFeedback.refresh(context);
         Config.invalidateCache();
     }

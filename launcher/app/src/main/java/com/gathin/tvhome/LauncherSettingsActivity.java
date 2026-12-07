@@ -913,7 +913,9 @@ public final class LauncherSettingsActivity extends Activity {
                 getString(R.string.ui_sounds_summary), v -> {
                     choices.edit().putBoolean(UiFeedback.KEY_UI_SOUNDS, v).apply();
                     UiFeedback.refresh(this);
-                    markChanged();
+                    Config.invalidateCache();
+                    config = Config.load(this);
+                    anyChange = true;
                 });
 
         addNavRow("sec_glass_glow", R.drawable.ic_picture, "Glass & Glow Effects", null,

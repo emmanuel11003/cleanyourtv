@@ -2,6 +2,12 @@
 
 All notable releases for the **CleanYourTV for Haier MatrixTV** fork.
 
+## [v8.4.1](V8_4_1_RELEASE_NOTES.md) (2026-12-07)
+- **Version:** `8.4.1` (`versionCode 86`) · `CleanYourTV-v8.4.1.apk` (`742,993 B` optimized · `SHA-256: FCAF9C8A726CFF05B05D548444B119E75EC474BD28486273958332D2B97B855C`).
+- **Quick Settings 8 Optional Switches & 18 Controls:** Added opt-in Quick Settings switches for **Interface Sounds**, **Always Show App Names**, **Greeting**, **Wallpaper Captions**, **Dock Ambient Glow**, **Tile Focus Glow**, **Home Network Button**, and **Memory Statistics**, sharing live keys with Launcher Settings, preserving hidden settings & existing layouts, wrapping long labels cleanly without truncation, and applying Interface Sounds without unnecessary Home restarts.
+- **Edit Controls D-Pad Tile Rearrangement:** Added **Rearrange tiles** mode (Up/Down selects, Left/Right moves earlier/later RTL-aware with instant in-place row swap and immediate `qs_tile_order` save, OK finishes rearranging, Back restores focus cleanly), preserving hidden tile positions and keeping **Notifications** anchored in its dedicated bottom strip.
+- **Optimizations & Tests ([PERF_REPORT_V8_4_1.md](PERF_REPORT_V8_4_1.md)):** Batched Quick Settings Wi-Fi/Bluetooth/RAM queries into a single detached IO job, added `O(1)` `QuickToggle.find` and `CANONICAL_ORDER` decode fast-path; verified `115 ms` Quick Settings warm median, `39,668 KB` (`38.74 MiB`) post-nav PSS, `1.39%` D-pad stress jank (`0` missed Vsync), `405` JVM tests (`0` failures), `0` lint errors, and `0` crashes/ANRs on Haier MatrixTV DE.
+
 ## [v8.4.0 — Stability, Performance & Security Edition](V8_4_0_RELEASE_NOTES.md) (2026-12-07)
 - **Version:** `8.4.0` (`versionCode 85`) · `734,801 B` optimized APK (`SHA-256: AA8BB1E6D986EAD8ABEE05693A96DB85375ADCB8DCD35F3A4698376FB86FD175`).
 - **Security Hardening:** Converted Wi-Fi Wallpaper Sync to manual Start/Stop + 5-minute idle auto-shutdown with 6-digit `SecureRandom` pairing PINs, `/api/pair` 256-bit IP-bound session tokens, 5-attempt `429` lockouts, LAN-only + CSRF + Host rebinding checks, TV confirmation modal for remote JSON restore, `exported="false"` on internal activities, and safe launch package validation.

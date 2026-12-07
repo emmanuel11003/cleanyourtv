@@ -41,10 +41,15 @@ final class QuickSettingsPrefs {
     ));
 
     static final List<String> ALL_TILES;
+    private static final List<String> CANONICAL_ORDER;
     static {
         List<String> tiles = new ArrayList<>(DEFAULT_TILES);
         for (QuickToggle toggle : QuickToggle.values()) tiles.add(toggle.key);
         ALL_TILES = Collections.unmodifiableList(tiles);
+        List<String> ordered = new ArrayList<>(tiles);
+        ordered.remove(TILE_NOTIFICATIONS);
+        ordered.add(TILE_NOTIFICATIONS);
+        CANONICAL_ORDER = Collections.unmodifiableList(ordered);
     }
 
     private QuickSettingsPrefs() {}
@@ -56,6 +61,7 @@ final class QuickSettingsPrefs {
 
     // Keep unknown, duplicate or missing IDs from older backups out of the rendered grid.
     static List<String> decodeOrder(String saved) {
+        if (saved == null || saved.trim().isEmpty()) return new ArrayList<>(CANONICAL_ORDER);
         Set<String> order = new LinkedHashSet<>(decodeSet(saved));
         order.retainAll(ALL_TILES);
         order.addAll(ALL_TILES);

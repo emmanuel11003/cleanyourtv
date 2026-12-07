@@ -195,6 +195,28 @@ public class SecurityAndMigrationTest {
     }
 
     @Test
+    public void quickTogglesAndOrderParticipateInBackupKeysAndMigrations() {
+        java.util.List<String> backupKeys = java.util.Arrays.asList(Config.ON_TV_CHOICE_KEYS);
+        assertTrue(backupKeys.contains(Config.QS_HIDDEN_TILES_KEY));
+        assertTrue(backupKeys.contains(Config.QS_TILE_ORDER_KEY));
+        for (QuickToggle toggle : QuickToggle.values()) {
+            assertTrue("Missing ON_TV_CHOICE_KEYS entry for " + toggle.key, backupKeys.contains(toggle.key));
+        }
+
+        InMemoryPrefs prefs = new InMemoryPrefs();
+        prefs.map.put(Config.QS_HIDDEN_TILES_KEY, "wifi,+show_stats,+show_greeting");
+        prefs.map.put(Config.QS_TILE_ORDER_KEY, "show_stats,screensaver,wifi,notifications");
+        prefs.map.put(QuickToggle.STATS.key, true);
+        prefs.map.put(QuickToggle.SOUNDS.key, true);
+
+        Config.migratePreferences(prefs);
+        assertEquals("wifi,+show_stats,+show_greeting", prefs.getString(Config.QS_HIDDEN_TILES_KEY, ""));
+        assertEquals("show_stats,screensaver,wifi,notifications", prefs.getString(Config.QS_TILE_ORDER_KEY, ""));
+        assertTrue(prefs.getBoolean(QuickToggle.STATS.key, false));
+        assertTrue(prefs.getBoolean(QuickToggle.SOUNDS.key, false));
+    }
+
+    @Test
     public void motionAnimationScaleControlsDurations() {
         Motion.setAnimationScale(1.5f);
         assertEquals(300L, Motion.scaleDuration(200L));

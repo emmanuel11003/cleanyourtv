@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.PorterDuff;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -33,6 +34,7 @@ import android.widget.Toast;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -446,7 +448,7 @@ public final class QuickSettingsActivity extends Activity {
         tile.setId(viewIdForTile(id));
         tile.setOrientation(LinearLayout.HORIZONTAL);
         tile.setGravity(Gravity.CENTER_VERTICAL);
-        tile.setPaddingRelative(dp(9), dp(8), dp(7), dp(8));
+        tile.setPaddingRelative(dp(8), dp(6), dp(6), dp(6));
         tile.setFocusable(true);
         tile.setClickable(true);
         tile.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
@@ -459,7 +461,7 @@ public final class QuickSettingsActivity extends Activity {
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         icon.setDuplicateParentStateEnabled(true);
         LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(18), dp(18));
-        iLp.setMarginEnd(dp(7));
+        iLp.setMarginEnd(dp(6));
         tile.addView(icon, iLp);
 
         LinearLayout textCol = new LinearLayout(this);
@@ -470,10 +472,12 @@ public final class QuickSettingsActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText(tileLabelRes(id));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         title.setTypeface(AppleTvUi.sansMedium());
         title.setIncludeFontPadding(false);
-        title.setSingleLine(true);
+        title.setSingleLine(false);
+        title.setMaxLines(2);
+        title.setLineSpacing(0f, 0.92f);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setDuplicateParentStateEnabled(true);
         textCol.addView(title, new LinearLayout.LayoutParams(
@@ -493,7 +497,9 @@ public final class QuickSettingsActivity extends Activity {
         textCol.addView(sub, subLp);
 
         TileViewHolder holder = new TileViewHolder(id, tile, icon, title, sub, null, AppleTvUi.QS_STATE_NORMAL);
-        applyTileVisualState(holder, "", AppleTvUi.QS_STATE_NORMAL);
+        if (QuickToggle.find(id) == null) {
+            applyTileVisualState(holder, "", AppleTvUi.QS_STATE_NORMAL);
+        }
         bindTileActions(holder);
 
         AppleTvUi.attachRowFocus(tile, animateTransitions, reducedMotion,
@@ -753,22 +759,30 @@ public final class QuickSettingsActivity extends Activity {
                 TextView hint = new TextView(this);
                 hint.setText(R.string.qs_move_hint);
                 hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                hint.setTextColor(AppleTvUi.rowTitleColors(palette));
+                hint.setSingleLine(true);
+                hint.setIncludeFontPadding(false);
+                hint.setTextColor(AppleTvUi.rowValueColors(palette));
                 hint.setDuplicateParentStateEnabled(true);
-                row.addView(hint);
+                LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                hLp.setMarginStart(dp(8));
+                row.addView(hint, hLp);
                 row.setOnKeyListener((v, key, event) -> {
                     if (key != KeyEvent.KEYCODE_DPAD_LEFT && key != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
+                    boolean rtl = layoutMainPanel != null
+                            && layoutMainPanel.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+                    int step = (key == KeyEvent.KEYCODE_DPAD_LEFT) ? (rtl ? 1 : -1) : (rtl ? -1 : 1);
                     if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
-                            && QuickSettingsGrid.move(order, hidden, tileId,
-                                    key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1)) {
+                            && QuickSettingsGrid.move(order, hidden, tileId, step)) {
                         UiFeedback.playClick(v);
                         QuickSettingsPrefs.saveOrder(this, order);
                         editOriginTileId = tileId;
-                        renderTileArea(tileId);
+                        swapRearrangeRowViews(v, step);
                     }
                     return true;
                 });
                 row.setOnClickListener(v -> {
+                    UiFeedback.playClick(v);
                     rearranging = false;
                     renderTileArea(tileId);
                 });
@@ -815,6 +829,35 @@ public final class QuickSettingsActivity extends Activity {
         if (focusTarget != null) {
             final View ft = focusTarget;
             quickTilesContainer.post(ft::requestFocus);
+        }
+    }
+
+    private void swapRearrangeRowViews(View focusedRow, int step) {
+        int a = renderedEditRows.indexOf(focusedRow);
+        int b = a + step;
+        if (a <= 0 || b <= 0 || b >= renderedEditRows.size()
+                || quickTilesContainer.getChildCount() != renderedEditRows.size()) {
+            return;
+        }
+        View otherRow = quickTilesContainer.getChildAt(b);
+        quickTilesContainer.removeViewAt(b);
+        quickTilesContainer.addView(otherRow, a);
+        Collections.swap(renderedEditRows, a, b);
+        updateEditRowMargin(renderedEditRows.get(a), a == renderedEditRows.size() - 1);
+        updateEditRowMargin(renderedEditRows.get(b), b == renderedEditRows.size() - 1);
+        wireFocusOrder();
+        focusedRow.requestRectangleOnScreen(
+                new Rect(0, 0, focusedRow.getWidth(), focusedRow.getHeight()), false);
+    }
+
+    private void updateEditRowMargin(View row, boolean isLast) {
+        if (row.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) row.getLayoutParams();
+            int nextBottom = isLast ? 0 : dp(4);
+            if (lp.bottomMargin != nextBottom) {
+                lp.bottomMargin = nextBottom;
+                row.setLayoutParams(lp);
+            }
         }
     }
 
@@ -1320,101 +1363,91 @@ public final class QuickSettingsActivity extends Activity {
         refreshNotificationsBadge();
 
         final TileViewHolder wifiTarget = tileHolders.get(QuickSettingsPrefs.TILE_WIFI);
-        if (wifiTarget != null) {
-            LauncherExecutors.io().execute(() -> {
-                LiveStatus status = readRealWifiStatus();
-                LauncherExecutors.main().post(() -> {
-                    if (!isFinishing() && !isDestroyed()
-                            && tileHolders.get(QuickSettingsPrefs.TILE_WIFI) == wifiTarget) {
-                        applyTileVisualState(wifiTarget, status.label, status.visualState);
-                    }
-                });
-            });
-        }
-
         final TileViewHolder btTarget = tileHolders.get(QuickSettingsPrefs.TILE_BLUETOOTH);
-        if (btTarget != null) {
-            LauncherExecutors.io().execute(() -> {
-                LiveStatus status = readRealBluetoothStatus();
-                LauncherExecutors.main().post(() -> {
-                    if (!isFinishing() && !isDestroyed()
-                            && tileHolders.get(QuickSettingsPrefs.TILE_BLUETOOTH) == btTarget) {
-                        applyTileVisualState(btTarget, status.label, status.visualState);
-                    }
-                });
-            });
-        }
+        final TileViewHolder ramTarget = !boostingRam ? tileHolders.get(QuickSettingsPrefs.TILE_BOOST_RAM) : null;
+        if (wifiTarget == null && btTarget == null && ramTarget == null) return;
 
-        final TileViewHolder ramTarget = tileHolders.get(QuickSettingsPrefs.TILE_BOOST_RAM);
-        if (ramTarget != null && !boostingRam) {
-            final Context appCtx = getApplicationContext();
-            LauncherExecutors.io().execute(() -> {
+        final Context appCtx = getApplicationContext();
+        LauncherExecutors.io().execute(() -> {
+            final LiveStatus wifiStatus = wifiTarget != null ? readRealWifiStatus(appCtx) : null;
+            final LiveStatus btStatus = btTarget != null ? readRealBluetoothStatus(appCtx) : null;
+            String ramTextTmp = null;
+            int ramStateTmp = AppleTvUi.QS_STATE_UNAVAILABLE;
+            if (ramTarget != null) {
                 MemoryBooster.Snapshot snap = MemoryBooster.readSnapshot(appCtx);
                 boolean valid = snap != null && !(snap.usedMb == 0L && snap.totalMb == 1024L && snap.freeMb == 1024L);
-                String text = valid ? appCtx.getString(R.string.qs_boost_free_fmt, snap.freeMb)
+                ramTextTmp = valid ? appCtx.getString(R.string.qs_boost_free_fmt, snap.freeMb)
                         : appCtx.getString(R.string.qs_unavailable);
-                int state = valid ? AppleTvUi.QS_STATE_NORMAL : AppleTvUi.QS_STATE_UNAVAILABLE;
-                LauncherExecutors.main().post(() -> {
-                    if (!isFinishing() && !isDestroyed() && !boostingRam
-                            && tileHolders.get(QuickSettingsPrefs.TILE_BOOST_RAM) == ramTarget) {
-                        applyTileVisualState(ramTarget, text, state);
-                    }
-                });
+                ramStateTmp = valid ? AppleTvUi.QS_STATE_NORMAL : AppleTvUi.QS_STATE_UNAVAILABLE;
+            }
+            final String ramText = ramTextTmp;
+            final int ramState = ramStateTmp;
+            LauncherExecutors.main().post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (wifiStatus != null && tileHolders.get(QuickSettingsPrefs.TILE_WIFI) == wifiTarget) {
+                    applyTileVisualState(wifiTarget, wifiStatus.label, wifiStatus.visualState);
+                }
+                if (btStatus != null && tileHolders.get(QuickSettingsPrefs.TILE_BLUETOOTH) == btTarget) {
+                    applyTileVisualState(btTarget, btStatus.label, btStatus.visualState);
+                }
+                if (ramText != null && !boostingRam && tileHolders.get(QuickSettingsPrefs.TILE_BOOST_RAM) == ramTarget) {
+                    applyTileVisualState(ramTarget, ramText, ramState);
+                }
             });
-        }
+        });
     }
 
-    private LiveStatus readRealWifiStatus() {
+    private LiveStatus readRealWifiStatus(Context appCtx) {
         try {
-            ConnectivityManager cm = getApplicationContext().getSystemService(ConnectivityManager.class);
+            ConnectivityManager cm = appCtx.getSystemService(ConnectivityManager.class);
             if (cm != null) {
                 Network net = cm.getActiveNetwork();
                 NetworkCapabilities caps = net != null ? cm.getNetworkCapabilities(net) : null;
                 if (caps != null) {
                     if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
-                        return new LiveStatus(getString(R.string.ethernet), AppleTvUi.QS_STATE_ACTIVE);
+                        return new LiveStatus(appCtx.getString(R.string.ethernet), AppleTvUi.QS_STATE_ACTIVE);
                     }
                     if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                        return new LiveStatus(getString(R.string.opt_on), AppleTvUi.QS_STATE_ACTIVE);
+                        return new LiveStatus(appCtx.getString(R.string.opt_on), AppleTvUi.QS_STATE_ACTIVE);
                     }
                 }
             }
-            WifiManager wm = getApplicationContext().getSystemService(WifiManager.class);
+            WifiManager wm = appCtx.getSystemService(WifiManager.class);
             if (wm != null) {
                 int ws = wm.getWifiState();
                 if (ws == WifiManager.WIFI_STATE_ENABLED || ws == WifiManager.WIFI_STATE_ENABLING) {
-                    return new LiveStatus(getString(R.string.opt_on), AppleTvUi.QS_STATE_ACTIVE);
+                    return new LiveStatus(appCtx.getString(R.string.opt_on), AppleTvUi.QS_STATE_ACTIVE);
                 }
                 if (ws == WifiManager.WIFI_STATE_DISABLED || ws == WifiManager.WIFI_STATE_DISABLING) {
-                    return new LiveStatus(getString(R.string.opt_off), AppleTvUi.QS_STATE_NORMAL);
+                    return new LiveStatus(appCtx.getString(R.string.opt_off), AppleTvUi.QS_STATE_NORMAL);
                 }
             }
         } catch (Throwable ignored) {
         }
-        return new LiveStatus(getString(R.string.qs_unavailable), AppleTvUi.QS_STATE_UNAVAILABLE);
+        return new LiveStatus(appCtx.getString(R.string.qs_unavailable), AppleTvUi.QS_STATE_UNAVAILABLE);
     }
 
-    private LiveStatus readRealBluetoothStatus() {
+    private LiveStatus readRealBluetoothStatus(Context appCtx) {
         try {
-            BluetoothManager bm = getApplicationContext().getSystemService(BluetoothManager.class);
+            BluetoothManager bm = appCtx.getSystemService(BluetoothManager.class);
             BluetoothAdapter adapter = bm != null ? bm.getAdapter() : null;
             if (adapter == null) {
-                return new LiveStatus(getString(R.string.qs_unavailable), AppleTvUi.QS_STATE_UNAVAILABLE);
+                return new LiveStatus(appCtx.getString(R.string.qs_unavailable), AppleTvUi.QS_STATE_UNAVAILABLE);
             }
-            int val = Settings.Global.getInt(getContentResolver(), Settings.Global.BLUETOOTH_ON, -1);
+            int val = Settings.Global.getInt(appCtx.getContentResolver(), Settings.Global.BLUETOOTH_ON, -1);
             if (val == 1) {
-                return new LiveStatus(getString(R.string.opt_on), AppleTvUi.QS_STATE_ACTIVE);
+                return new LiveStatus(appCtx.getString(R.string.opt_on), AppleTvUi.QS_STATE_ACTIVE);
             }
             if (val == 0) {
-                return new LiveStatus(getString(R.string.opt_off), AppleTvUi.QS_STATE_NORMAL);
+                return new LiveStatus(appCtx.getString(R.string.opt_off), AppleTvUi.QS_STATE_NORMAL);
             }
             return adapter.isEnabled()
-                    ? new LiveStatus(getString(R.string.opt_on), AppleTvUi.QS_STATE_ACTIVE)
-                    : new LiveStatus(getString(R.string.opt_off), AppleTvUi.QS_STATE_NORMAL);
+                    ? new LiveStatus(appCtx.getString(R.string.opt_on), AppleTvUi.QS_STATE_ACTIVE)
+                    : new LiveStatus(appCtx.getString(R.string.opt_off), AppleTvUi.QS_STATE_NORMAL);
         } catch (SecurityException ignored) {
         } catch (Throwable ignored) {
         }
-        return new LiveStatus(getString(R.string.qs_unavailable), AppleTvUi.QS_STATE_UNAVAILABLE);
+        return new LiveStatus(appCtx.getString(R.string.qs_unavailable), AppleTvUi.QS_STATE_UNAVAILABLE);
     }
 
     private void renderMediaState(MediaNowPlaying.State st) {

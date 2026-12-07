@@ -37,10 +37,10 @@ public final class DeviceHeroView extends View {
 
     public DeviceHeroView(Context context, AttributeSet attrs) {
         super(context, attrs);
-        String vName = "8.4.0";
+        String vName = "8.4.1";
         try {
             vName = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
-            if (vName == null || vName.isEmpty()) vName = "8.4.0";
+            if (vName == null || vName.isEmpty()) vName = "8.4.1";
         } catch (Exception ignored) {
         }
         versionSubtitle = "v" + vName + " \u00b7 Native Blue";
