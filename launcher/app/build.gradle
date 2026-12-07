@@ -35,29 +35,25 @@ android {
         shaders false
     }
 
+    def localProps = new Properties()
+    def lpFile = rootProject.file('local.properties')
+    if (lpFile.isFile()) lpFile.withInputStream { localProps.load(it) }
+    def propOrEnv = { String pKey, String eKey ->
+        providers.gradleProperty(pKey).orNull ?: localProps.getProperty(pKey) ?: System.getenv(eKey)
+    }
+    def customKsPath = propOrEnv('cleanyourtv.storeFile', 'CLEANYOURTV_STORE_FILE')
+    def customKsPass = propOrEnv('cleanyourtv.storePassword', 'CLEANYOURTV_STORE_PASSWORD')
+    def customKAlias = propOrEnv('cleanyourtv.keyAlias', 'CLEANYOURTV_KEY_ALIAS')
+    def customKPass = propOrEnv('cleanyourtv.keyPassword', 'CLEANYOURTV_KEY_PASSWORD')
+    def hasCustomReleaseKeystore = !!(customKsPath && customKsPass && customKAlias && customKPass && file(customKsPath).isFile())
+
     signingConfigs {
-        releaseSigning {
-            def localProps = new Properties()
-            def lpFile = rootProject.file('local.properties')
-            if (lpFile.isFile()) lpFile.withInputStream { localProps.load(it) }
-            def propOrEnv = { String pKey, String eKey ->
-                providers.gradleProperty(pKey).orNull ?: localProps.getProperty(pKey) ?: System.getenv(eKey)
-            }
-            def ksPath = propOrEnv('cleanyourtv.storeFile', 'CLEANYOURTV_STORE_FILE')
-            def ksPass = propOrEnv('cleanyourtv.storePassword', 'CLEANYOURTV_STORE_PASSWORD')
-            def kAlias = propOrEnv('cleanyourtv.keyAlias', 'CLEANYOURTV_KEY_ALIAS')
-            def kPass = propOrEnv('cleanyourtv.keyPassword', 'CLEANYOURTV_KEY_PASSWORD')
-            if (ksPath && ksPass && kAlias && kPass && file(ksPath).isFile()) {
-                storeFile file(ksPath)
-                storePassword ksPass
-                keyAlias kAlias
-                keyPassword kPass
-            } else {
-                def dbg = signingConfigs.debug
-                storeFile dbg.storeFile
-                storePassword dbg.storePassword
-                keyAlias dbg.keyAlias
-                keyPassword dbg.keyPassword
+        if (hasCustomReleaseKeystore) {
+            releaseSigning {
+                storeFile file(customKsPath)
+                storePassword customKsPass
+                keyAlias customKAlias
+                keyPassword customKPass
             }
         }
     }
@@ -69,7 +65,7 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.releaseSigning
+            signingConfig hasCustomReleaseKeystore ? signingConfigs.releaseSigning : signingConfigs.debug
         }
     }
 
@@ -138,7 +134,10 @@ tasks.register('optimizeReleaseApk') {
         // -z: recompress every deflated entry with Zopfli. Standard deflate, so any unzip reads it; just packed
         // tighter (about 16 KB, mostly classes.dex). resources.arsc stays stored and aligned.
         run(["${bt}/${v6Exe('zipalign')}", '-f', '-p', '-z', '4', opt.absolutePath, aligned.absolutePath])
-        def sc = android.signingConfigs.releaseSigning
+        def sc = android.signingConfigs.findByName('releaseSigning') ?: android.signingConfigs.debug
+        if (sc.storeFile == null || !sc.storeFile.isFile()) {
+            throw new GradleException("Signing keystore not found: ${sc.storeFile}")
+        }
         run(["${bt}/${v6Exe('apksigner')}", 'sign', '--v1-signing-enabled', 'false', '--v2-signing-enabled', 'true',
              '--v3-signing-enabled', 'false', '--ks', sc.storeFile.absolutePath, '--ks-pass', "pass:${sc.storePassword}",
              '--key-pass', "pass:${sc.keyPassword}", '--ks-key-alias', sc.keyAlias, '--out', out.absolutePath, aligned.absolutePath])
@@ -146,15 +145,19 @@ tasks.register('optimizeReleaseApk') {
         def vStd = new StringBuffer(), vErr = new StringBuffer()
         verifyProc.consumeProcessOutput(vStd, vErr)
         if (verifyProc.waitFor() != 0) throw new GradleException("apksigner verify failed:\n${vStd}${vErr}")
-        def expectedSha = providers.gradleProperty('expectedCertSha256')
-                .getOrElse('fe9ddd8525d00a2d8dee7381845bc761e8923b9b3cacf93d85153f320f00c6f0')
-                .toLowerCase(Locale.ROOT)
-        def allowRotation = providers.gradleProperty('allowSigningKeyRotation').getOrElse('false') == 'true'
-        def shaMatch = (vStd.toString().toLowerCase(Locale.ROOT) =~ /sha-256 digest:\s*([0-9a-f]{64})/)
-        if (!shaMatch.find()) throw new GradleException("Could not parse APK SHA-256 certificate digest:\n${vStd}")
-        def actualSha = shaMatch.group(1)
-        if (!allowRotation && actualSha != expectedSha) {
-            throw new GradleException("Signing certificate mismatch! Expected ${expectedSha}, got ${actualSha}. Pass -PallowSigningKeyRotation=true to rotate intentionally.")
+        def expectedShaProp = providers.gradleProperty('expectedCertSha256')
+        def hasCustomRelease = android.signingConfigs.findByName('releaseSigning') != null
+        if (expectedShaProp.isPresent() || hasCustomRelease) {
+            def expectedSha = expectedShaProp
+                    .getOrElse('fe9ddd8525d00a2d8dee7381845bc761e8923b9b3cacf93d85153f320f00c6f0')
+                    .toLowerCase(Locale.ROOT)
+            def allowRotation = providers.gradleProperty('allowSigningKeyRotation').getOrElse('false') == 'true'
+            def shaMatch = (vStd.toString().toLowerCase(Locale.ROOT) =~ /sha-256 digest:\s*([0-9a-f]{64})/)
+            if (!shaMatch.find()) throw new GradleException("Could not parse APK SHA-256 certificate digest:\n${vStd}")
+            def actualSha = shaMatch.group(1)
+            if (!allowRotation && actualSha != expectedSha) {
+                throw new GradleException("Signing certificate mismatch! Expected ${expectedSha}, got ${actualSha}. Pass -PallowSigningKeyRotation=true to rotate intentionally.")
+            }
         }
         def namedOut = new File(apkDir.get().asFile, "CleanYourTV-v${android.defaultConfig.versionName}-NativeBlue.apk")
         java.nio.file.Files.copy(out.toPath(), namedOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
