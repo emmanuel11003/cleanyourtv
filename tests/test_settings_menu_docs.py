@@ -28,8 +28,8 @@ VENDOR_NOTE = ROOT / "docs" / "devices" / "xiaomi-mitv-mteq0" / "xiaomi-mitv-mte
 
 METHOD = "static void showSettingsMenu(MainActivity host)"
 BLOCK = "## Launcher settings and the default home"
-# addSettingsMenuRow([inflater, ]rows, popup, R.string.<name>, ...), however the call is wrapped.
-ROW = re.compile(r"addSettingsMenuRow\(\s*(?:inflater,\s*)?rows,\s*popup,\s*R\.string\.([a-z_]+)")
+# addSettingsMenuRow([inflater, ]rows, popup, R.string.<name>, ...) or addActionMenuRow(inflater, rows, popup, icon, R.string.<name>, ...)
+ROW = re.compile(r"(?:addSettingsMenuRow\(\s*(?:inflater,\s*)?rows,\s*popup,|addActionMenuRow\(\s*inflater,\s*rows,\s*popup,\s*[^,]+,)\s*R\.string\.([a-z0-9_]+)")
 
 
 def method_body(text, name=METHOD):
@@ -51,10 +51,7 @@ def without_comments(body):
 
 def menu_rows(body):
     """The string resources the menu adds a row for, in the order the menu adds them."""
-    rows = []
-    for line in without_comments(body).split("\n"):
-        rows.extend(ROW.findall(line))
-    return rows
+    return ROW.findall(without_comments(body))
 
 
 def string_text(name, xml):
@@ -125,11 +122,12 @@ class MenuReaderTest(unittest.TestCase):
         self.assertEqual(menu_rows(body), [])
 
     def test_the_real_menu_is_read(self):
-        # Six rows today: launcher settings, native settings, module cards, dock edit, reorder, restart.
+        # Eight rows today: launcher settings, native settings, module cards, dock edit, search,
+        # Wi-Fi Wallpaper & Backup Sync, reorder, and restart.
         body = method_body(MAIN_ACTIVITY.read_text(encoding="utf-8"))
         self.assertEqual(menu_rows(body),
-                         ["launcher_settings", "native_settings", "module_cards", "dock_edit", "reorder",
-                          "power_menu"])
+                         ["launcher_settings", "native_settings", "module_cards", "dock_edit",
+                          "search", "wallpaper_sync_title", "reorder", "power_menu"])
 
     def test_a_row_with_no_string_is_reported(self):
         with self.assertRaisesRegex(AssertionError, r"R\.string\.not_a_string"):

@@ -29,6 +29,6 @@ class TopBarLaunchActionsTest(unittest.TestCase):
 
     def test_an_input_action_switches_the_input_as_the_tile_does(self):
         self.assertIn('LaunchActions.inputId(launchActions.get(pkg))', self.method)
-        self.assertIn('button.setOnClickListener(v -> openInput(inputId))', self.method)
+        self.assertIn('button.setOnClickListener(v -> TvInputRouter.openInput(this, inputId))', self.method)
         adapter = (JAVA / 'AppAdapter.java').read_text()
         self.assertIn('LaunchActions.inputId(action)', adapter)

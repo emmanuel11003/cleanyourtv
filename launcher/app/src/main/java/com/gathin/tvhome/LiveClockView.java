@@ -114,9 +114,12 @@ public class LiveClockView extends TextView {
     private final BroadcastReceiver timeReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            cachedIs24 = null;
-            if (intent != null && (Intent.ACTION_TIMEZONE_CHANGED.equals(intent.getAction())
-                    || Intent.ACTION_TIME_CHANGED.equals(intent.getAction()))) {
+            String action = intent != null ? intent.getAction() : null;
+            if (!Intent.ACTION_TIME_TICK.equals(action)) {
+                cachedIs24 = null;
+            }
+            if (Intent.ACTION_TIMEZONE_CHANGED.equals(action)
+                    || Intent.ACTION_TIME_CHANGED.equals(action)) {
                 calendar.setTimeZone(java.util.TimeZone.getDefault());
                 lastHour = -1;
             }
@@ -302,19 +305,21 @@ public class LiveClockView extends TextView {
                 cachedIs24 = ClockFormat.is24(getContext(), cachedClockFormat);
             } else {
                 cachedIs24 = DateFormat.is24HourFormat(getContext());
-                final Context appCtx = getContext().getApplicationContext();
-                LauncherExecutors.io().execute(() -> {
-                    try {
-                        String fmt = Config.load(appCtx).clockFormat;
-                        LauncherExecutors.main().post(() -> {
-                            if (cachedClockFormat == null) {
-                                cachedClockFormat = fmt;
-                                cachedIs24 = ClockFormat.is24(appCtx, fmt);
-                                updateTime();
-                            }
-                        });
-                    } catch (Exception ignored) {}
-                });
+                if (attached) {
+                    final Context appCtx = getContext().getApplicationContext();
+                    LauncherExecutors.io().execute(() -> {
+                        try {
+                            String fmt = Config.load(appCtx).clockFormat;
+                            LauncherExecutors.main().post(() -> {
+                                if (cachedClockFormat == null) {
+                                    cachedClockFormat = fmt;
+                                    cachedIs24 = ClockFormat.is24(appCtx, fmt);
+                                    updateTime();
+                                }
+                            });
+                        } catch (Exception ignored) {}
+                    });
+                }
             }
         }
         boolean is24 = cachedIs24 != null ? cachedIs24 : DateFormat.is24HourFormat(getContext());

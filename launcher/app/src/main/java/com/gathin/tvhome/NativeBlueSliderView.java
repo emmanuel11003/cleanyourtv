@@ -278,7 +278,7 @@ final class NativeBlueSliderView extends LinearLayout {
                 return;
             }
             animator = ValueAnimator.ofFloat(displayValue, target);
-            animator.setDuration(Motion.CONTROL_ANIM_MS);
+            animator.setDuration(Motion.scaleDuration(Motion.CONTROL_ANIM_MS));
             animator.setInterpolator(Motion.EASE_OUT);
             animator.addUpdateListener(a -> {
                 displayValue = (float) a.getAnimatedValue();
@@ -316,12 +316,22 @@ final class NativeBlueSliderView extends LinearLayout {
             canvas.drawRoundRect(trackRect, r, r, trackPaint);
 
             float frac = Math.max(0f, Math.min(1f, (displayValue - min) / (float) (max - min)));
-            float fillEnd = left + (right - left) * frac;
+            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
             if (frac > 0.005f) {
-                fillRect.set(left, top, Math.max(left + trackH, fillEnd), bot);
-                canvas.drawRoundRect(fillRect, r, r, fillPaint);
-                float thumbCx = Math.max(left + thumbR, Math.min(right - thumbR, fillEnd));
-                canvas.drawCircle(thumbCx, cy, thumbR, thumbPaint);
+                float fillSpan = (right - left) * frac;
+                if (rtl) {
+                    float fillStart = right - fillSpan;
+                    fillRect.set(Math.min(right - trackH, fillStart), top, right, bot);
+                    canvas.drawRoundRect(fillRect, r, r, fillPaint);
+                    float thumbCx = Math.max(left + thumbR, Math.min(right - thumbR, fillStart));
+                    canvas.drawCircle(thumbCx, cy, thumbR, thumbPaint);
+                } else {
+                    float fillEnd = left + fillSpan;
+                    fillRect.set(left, top, Math.max(left + trackH, fillEnd), bot);
+                    canvas.drawRoundRect(fillRect, r, r, fillPaint);
+                    float thumbCx = Math.max(left + thumbR, Math.min(right - thumbR, fillEnd));
+                    canvas.drawCircle(thumbCx, cy, thumbR, thumbPaint);
+                }
             }
         }
     }

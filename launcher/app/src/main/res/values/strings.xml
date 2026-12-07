@@ -275,6 +275,14 @@
     <string name="sync_ss_status" translatable="false">Screensaver: %1$s</string>
     <string name="sync_custom" translatable="false">Custom</string>
     <string name="sync_follows_home" translatable="false">Follows Home</string>
+    <string name="sync_press_start" translatable="false">Press Start server when ready to pair from your phone</string>
+    <string name="sync_timeout_stopped" translatable="false">Server stopped after 5 minutes of inactivity</string>
+    <string name="sync_restore_confirm_title" translatable="false">Confirm Remote Settings Restore</string>
+    <string name="sync_restore_confirm_msg" translatable="false">Apply uploaded backup (%1$d settings, %2$d apps)? Existing settings will be replaced cleanly.</string>
+    <string name="sync_restore_accept" translatable="false">Apply Restore</string>
+    <string name="sync_restore_decline" translatable="false">Decline</string>
+    <string name="sync_restore_confirmed" translatable="false">Remote backup restored</string>
+    <string name="sync_restore_declined" translatable="false">Remote backup declined</string>
 
     <string name="button_mapper" translatable="false">Remote Button Mapper</string>
     <string name="button_mapper_summary" translatable="false">Customize remote buttons to launch apps or actions</string>

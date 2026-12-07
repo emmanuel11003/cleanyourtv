@@ -58,8 +58,9 @@ class TestKeyFilterWiring(unittest.TestCase):
                       "applyKeyFilter must clear FLAG_REQUEST_FILTER_KEY_EVENTS when key_filter is false")
         self.assertIn('setServiceInfo', REMOTE_KEYS,
                       "applyKeyFilter must apply the info back through setServiceInfo()")
-        self.assertRegex(REMOTE_KEYS, r'if \(keyFilter\) return',
-                         "applyKeyFilter must be a no-op when key_filter is true")
+        self.assertRegex(REMOTE_KEYS, r'if \(keyFilter == filtering\) return;',
+                         "applyKeyFilter must be a no-op when the flag already matches keyFilter")
+        self.assertIn('info.flags &= ~AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;', REMOTE_KEYS)
 
     def test_both_services_apply_it(self):
         for name, src in (("HomeKeyService", HOME_KEY), ("InputKeyService", INPUT_KEY)):

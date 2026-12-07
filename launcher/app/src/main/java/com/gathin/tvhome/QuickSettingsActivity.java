@@ -162,13 +162,14 @@ public final class QuickSettingsActivity extends Activity {
         reducedMotion = cfg.reducedMotion;
         reduceTransparency = cfg.reduceTransparency;
         settingsKeycodes = cfg.settingsKeycodes;
+        Motion.setAnimationScale(cfg.animationScale);
         Motion.applyNoneTransition(this);
 
         setContentView(R.layout.activity_quick_settings);
         ClockFormat.apply(getWindow().getDecorView(), cfg.clockFormat);
 
-        layoutMainPanel = findViewById(R.id.layoutMainPanel);
         panel = findViewById(R.id.panel);
+        layoutMainPanel = panel;
         scrimBackdrop = findViewById(R.id.scrimBackdrop);
         quickScroll = findViewById(R.id.quickScroll);
         quickTilesContainer = findViewById(R.id.quickTilesContainer);
@@ -180,6 +181,12 @@ public final class QuickSettingsActivity extends Activity {
         btnEditControls = findViewById(R.id.btnEditControls);
         btnEditControlsIcon = findViewById(R.id.btnEditControlsIcon);
         btnEditControlsLabel = findViewById(R.id.btnEditControlsLabel);
+        quickMediaCard = findViewById(R.id.quickMediaCard);
+        quickMediaOpen = findViewById(R.id.quickMediaOpen);
+        quickMediaTitle = findViewById(R.id.quickMediaTitle);
+        quickMediaArtist = findViewById(R.id.quickMediaArtist);
+        quickMediaPlayPause = findViewById(R.id.quickMediaPlayPause);
+        quickMediaNext = findViewById(R.id.quickMediaNext);
 
         View scrim = findViewById(R.id.scrim);
         scrim.setOnClickListener(v -> {
@@ -213,7 +220,7 @@ public final class QuickSettingsActivity extends Activity {
         renderTileArea(null);
         Motion.animateDrawerOpen(scrimBackdrop, panel, animationsEnabled, reducedMotion,
                 getResources().getDisplayMetrics().density, drawerAnimToken, false);
-        quickTilesContainer.post(this::focusFirstControl);
+        focusFirstControl();
     }
 
     private void toggleEditMode() {
@@ -313,33 +320,8 @@ public final class QuickSettingsActivity extends Activity {
     }
 
     private void setupMediaCard() {
-        quickMediaCard = findViewById(R.id.quickMediaCard);
-        quickMediaOpen = findViewById(R.id.quickMediaOpen);
-        quickMediaTitle = findViewById(R.id.quickMediaTitle);
-        quickMediaArtist = findViewById(R.id.quickMediaArtist);
-        quickMediaPlayPause = findViewById(R.id.quickMediaPlayPause);
-        quickMediaNext = findViewById(R.id.quickMediaNext);
-
-        if (quickMediaCard != null) {
-            quickMediaCard.setBackground(AppleTvUi.tileDrawable(this, palette));
-        }
         if (quickMediaOpen != null) {
-            quickMediaOpen.setBackground(AppleTvUi.popupRowDrawable(this, palette));
             AppleTvUi.attachRowFocus(quickMediaOpen, animateTransitions, reducedMotion, null);
-        }
-        if (quickMediaTitle != null) {
-            quickMediaTitle.setTextColor(AppleTvUi.rowTitleColors(palette));
-        }
-        if (quickMediaArtist != null) {
-            quickMediaArtist.setTextColor(AppleTvUi.rowValueColors(palette));
-        }
-        if (quickMediaPlayPause != null) {
-            quickMediaPlayPause.setBackground(AppleTvUi.actionButtonDrawable(this, palette));
-            quickMediaPlayPause.setTextColor(AppleTvUi.tileTextColors(palette));
-        }
-        if (quickMediaNext != null) {
-            quickMediaNext.setBackground(AppleTvUi.actionButtonDrawable(this, palette));
-            quickMediaNext.setTextColor(AppleTvUi.tileTextColors(palette));
         }
 
         if (!cfg.showNowPlayingQuickSettings) {
@@ -1230,8 +1212,9 @@ public final class QuickSettingsActivity extends Activity {
         if (holder != null) {
             applyTileVisualState(holder, getString(R.string.boost_ram_running), AppleTvUi.QS_STATE_ACTIVE);
         }
+        final Context appCtx = getApplicationContext();
         LauncherExecutors.io().execute(() -> {
-            MemoryBooster.BoostResult res = MemoryBooster.boost(this);
+            MemoryBooster.BoostResult res = MemoryBooster.boost(appCtx);
             LauncherExecutors.main().post(() -> {
                 boostingRam = false;
                 if (isFinishing() || isDestroyed()) return;
@@ -1289,11 +1272,12 @@ public final class QuickSettingsActivity extends Activity {
 
         final TileViewHolder ramTarget = tileHolders.get(QuickSettingsPrefs.TILE_BOOST_RAM);
         if (ramTarget != null && !boostingRam) {
+            final Context appCtx = getApplicationContext();
             LauncherExecutors.io().execute(() -> {
-                MemoryBooster.Snapshot snap = MemoryBooster.readSnapshot(this);
+                MemoryBooster.Snapshot snap = MemoryBooster.readSnapshot(appCtx);
                 boolean valid = snap != null && !(snap.usedMb == 0L && snap.totalMb == 1024L && snap.freeMb == 1024L);
-                String text = valid ? getString(R.string.qs_boost_free_fmt, snap.freeMb)
-                        : getString(R.string.qs_unavailable);
+                String text = valid ? appCtx.getString(R.string.qs_boost_free_fmt, snap.freeMb)
+                        : appCtx.getString(R.string.qs_unavailable);
                 int state = valid ? AppleTvUi.QS_STATE_NORMAL : AppleTvUi.QS_STATE_UNAVAILABLE;
                 LauncherExecutors.main().post(() -> {
                     if (!isFinishing() && !isDestroyed() && !boostingRam
@@ -1536,6 +1520,8 @@ public final class QuickSettingsActivity extends Activity {
             if (panel != null) panel.setVisibility(View.VISIBLE);
             if (scrimBackdrop != null) scrimBackdrop.setVisibility(View.VISIBLE);
             cfg = Config.load(this);
+            Motion.setAnimationScale(cfg.animationScale);
+            ClockFormat.apply(getWindow().getDecorView(), cfg.clockFormat);
             applyThemeSurface();
             updateHeaderClock();
             renderTileArea(null);
@@ -1610,6 +1596,8 @@ public final class QuickSettingsActivity extends Activity {
             animateTransitions = cfg.animations && !cfg.reducedMotion;
             reducedMotion = cfg.reducedMotion;
             reduceTransparency = cfg.reduceTransparency;
+            Motion.setAnimationScale(cfg.animationScale);
+            ClockFormat.apply(getWindow().getDecorView(), cfg.clockFormat);
             applyThemeSurface();
             updateHeaderClock();
             showSleepTimer();
@@ -1636,6 +1624,8 @@ public final class QuickSettingsActivity extends Activity {
         animateTransitions = cfg.animations && !cfg.reducedMotion;
         reducedMotion = cfg.reducedMotion;
         reduceTransparency = cfg.reduceTransparency;
+        Motion.setAnimationScale(cfg.animationScale);
+        ClockFormat.apply(getWindow().getDecorView(), cfg.clockFormat);
         applyThemeSurface();
         updateHeaderClock();
         if (!editMode) {

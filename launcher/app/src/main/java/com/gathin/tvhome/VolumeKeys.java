@@ -18,6 +18,7 @@ import android.view.KeyEvent;
 final class VolumeKeys {
     static final long REPEAT_DELAY_MS = 500;
     static final long REPEAT_INTERVAL_MS = 60;
+    static final int MAX_REPEATS = 120;
 
     /** Created on first use, so the class loads in JVM tests that only call the pure methods. */
     private static Handler handler;
@@ -49,8 +50,14 @@ final class VolumeKeys {
         if (audio == null) return true;
         if (handler == null) handler = new Handler(Looper.getMainLooper());
         step = new Runnable() {
+            private int repeats = 0;
+
             @Override
             public void run() {
+                if (repeats++ >= MAX_REPEATS) {
+                    stop();
+                    return;
+                }
                 audio.adjustVolume(direction, AudioManager.FLAG_SHOW_UI);
                 handler.postDelayed(this, REPEAT_INTERVAL_MS);
             }

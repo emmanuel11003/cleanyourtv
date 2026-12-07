@@ -26,6 +26,7 @@ final class TopFade extends RecyclerView.ItemDecoration {
     private final Paint paint = new Paint();
     private final LinearGradient baseShader;
     private final Matrix matrix = new Matrix();
+    private float currentFade;
 
     private TopFade(float length) {
         this.length = length;
@@ -36,20 +37,20 @@ final class TopFade extends RecyclerView.ItemDecoration {
 
     static void attach(RecyclerView grid, float length) {
         TopFade decoration = new TopFade(length);
-        syncLayer(grid, length);
+        decoration.syncLayer(grid);
         grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
-                syncLayer(rv, length);
+                decoration.syncLayer(rv);
             }
         });
         grid.addItemDecoration(decoration);
     }
 
     /** Only allocate the offscreen hardware layer while scrolled; at rest on the dock, draw directly to screen. */
-    private static void syncLayer(RecyclerView grid, float length) {
-        int desired = height(grid.computeVerticalScrollOffset(), length) > 0f
-                ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE;
+    private void syncLayer(RecyclerView grid) {
+        currentFade = height(grid.computeVerticalScrollOffset(), length);
+        int desired = currentFade > 0f ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE;
         if (grid.getLayerType() != desired) {
             grid.setLayerType(desired, null);
         }
@@ -62,7 +63,7 @@ final class TopFade extends RecyclerView.ItemDecoration {
 
     @Override
     public void onDrawOver(@NonNull Canvas c, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
-        float fade = height(parent.computeVerticalScrollOffset(), length);
+        float fade = currentFade;
         if (fade <= 0f || parent.getLayerType() != View.LAYER_TYPE_HARDWARE) return;
         matrix.setScale(1f, fade / length);
         baseShader.setLocalMatrix(matrix);

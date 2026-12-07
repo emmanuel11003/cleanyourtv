@@ -216,105 +216,100 @@ final class MemoryBooster {
 
         String selfPkg = ctx.getPackageName();
         MediaNowPlaying.State media = MediaNowPlaying.currentState(ctx);
-        String activeMediaPkg = (media != null && media.playing) ? media.packageName : null;
-        Set<String> protectedA11y = readEnabledAccessibilityPackages(ctx);
+        String activeMediaPkg = (media != null && !media.packageName.isEmpty()) ? media.packageName : null;
+        Set<String> extraProtected = readProtectedPackages(ctx);
 
-        PackageManager pm = ctx.getPackageManager();
-        Set<String> persistentOrStopped = new HashSet<>();
-        List<ApplicationInfo> installed = null;
-        try {
-            installed = pm.getInstalledApplications(0);
-            for (ApplicationInfo ai : installed) {
-                if (!ai.enabled
-                        || (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0
-                        || (ai.flags & ApplicationInfo.FLAG_STOPPED) != 0) {
-                    persistentOrStopped.add(ai.packageName);
+        int trimmed = 0;
+        int recentCount = 0;
+        long freed = 0L;
+
+        if (canKillOtherApps()) {
+            PackageManager pm = ctx.getPackageManager();
+            Set<String> persistentOrStopped = new HashSet<>();
+            List<ApplicationInfo> installed = null;
+            try {
+                installed = pm.getInstalledApplications(0);
+                for (ApplicationInfo ai : installed) {
+                    if (!ai.enabled
+                            || (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0
+                            || (ai.flags & ApplicationInfo.FLAG_STOPPED) != 0) {
+                        persistentOrStopped.add(ai.packageName);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+
+            LinkedHashSet<String> recentTargets = new LinkedHashSet<>();
+            LinkedHashSet<String> allTargets = new LinkedHashSet<>();
+
+            for (String pkg : readRecentUsagePackages(ctx)) {
+                if (!persistentOrStopped.contains(pkg)
+                        && !isProtected(pkg, selfPkg, activeMediaPkg, extraProtected)) {
+                    recentTargets.add(pkg);
+                    allTargets.add(pkg);
                 }
             }
-        } catch (Throwable ignored) {
-        }
 
-        // Ordered target set: recently active apps first, then launchable apps (including system media/store),
-        // then remaining non-system user apps and visible background processes.
-        LinkedHashSet<String> recentTargets = new LinkedHashSet<>();
-        LinkedHashSet<String> allTargets = new LinkedHashSet<>();
-
-        // 1. Recently active apps via UsageStatsManager (when PACKAGE_USAGE_STATS is granted).
-        for (String pkg : readRecentUsagePackages(ctx)) {
-            if (!persistentOrStopped.contains(pkg)
-                    && !isProtected(pkg, selfPkg, activeMediaPkg, protectedA11y)) {
-                recentTargets.add(pkg);
-                allTargets.add(pkg);
+            for (String pkg : LastOpened.recentPackages(ctx, RECENT_WINDOW_MS)) {
+                if (!persistentOrStopped.contains(pkg)
+                        && !isProtected(pkg, selfPkg, activeMediaPkg, extraProtected)) {
+                    recentTargets.add(pkg);
+                    allTargets.add(pkg);
+                }
             }
-        }
 
-        // 2. Recently opened apps tracked directly by Home (works without UsageStats permission).
-        for (String pkg : LastOpened.recentPackages(ctx, RECENT_WINDOW_MS)) {
-            if (!persistentOrStopped.contains(pkg)
-                    && !isProtected(pkg, selfPkg, activeMediaPkg, protectedA11y)) {
-                recentTargets.add(pkg);
-                allTargets.add(pkg);
+            for (String category : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+                try {
+                    Intent query = new Intent(Intent.ACTION_MAIN).addCategory(category);
+                    List<ResolveInfo> resolved = pm.queryIntentActivities(query, 0);
+                    if (resolved != null) {
+                        for (ResolveInfo ri : resolved) {
+                            if (ri == null || ri.activityInfo == null) continue;
+                            String pkg = ri.activityInfo.packageName;
+                            if (!persistentOrStopped.contains(pkg)
+                                    && !isProtected(pkg, selfPkg, activeMediaPkg, extraProtected)) {
+                                allTargets.add(pkg);
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
             }
-        }
 
-        // 3. All launchable TV & user apps (catches pre-installed YouTube, Play Store, Netflix, etc.).
-        for (String category : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+            if (installed != null) {
+                for (ApplicationInfo ai : installed) {
+                    if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0
+                            && (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) {
+                        continue;
+                    }
+                    if (persistentOrStopped.contains(ai.packageName)) continue;
+                    if (!isProtected(ai.packageName, selfPkg, activeMediaPkg, extraProtected)) {
+                        allTargets.add(ai.packageName);
+                    }
+                }
+            }
+
             try {
-                Intent query = new Intent(Intent.ACTION_MAIN).addCategory(category);
-                List<ResolveInfo> resolved = pm.queryIntentActivities(query, 0);
-                if (resolved != null) {
-                    for (ResolveInfo ri : resolved) {
-                        if (ri == null || ri.activityInfo == null) continue;
-                        String pkg = ri.activityInfo.packageName;
-                        if (!persistentOrStopped.contains(pkg)
-                                && !isProtected(pkg, selfPkg, activeMediaPkg, protectedA11y)) {
-                            allTargets.add(pkg);
+                List<ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
+                if (procs != null) {
+                    for (ActivityManager.RunningAppProcessInfo proc : procs) {
+                        if (proc.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE) {
+                            continue;
+                        }
+                        if (proc.pkgList != null) {
+                            for (String p : proc.pkgList) {
+                                if (!persistentOrStopped.contains(p)
+                                        && !isProtected(p, selfPkg, activeMediaPkg, extraProtected)) {
+                                    allTargets.add(p);
+                                }
+                            }
                         }
                     }
                 }
             } catch (Throwable ignored) {
             }
-        }
 
-        // 4. Non-system and updated-system apps without a launcher icon.
-        if (installed != null) {
-            for (ApplicationInfo ai : installed) {
-                if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0
-                        && (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) {
-                    continue;
-                }
-                if (persistentOrStopped.contains(ai.packageName)) continue;
-                if (!isProtected(ai.packageName, selfPkg, activeMediaPkg, protectedA11y)) {
-                    allTargets.add(ai.packageName);
-                }
-            }
-        }
-
-        // 5. Any background processes visible to ActivityManager.
-        try {
-            List<ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
-            if (procs != null) {
-                for (ActivityManager.RunningAppProcessInfo proc : procs) {
-                    if (proc.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE) {
-                        continue;
-                    }
-                    if (proc.pkgList != null) {
-                        for (String p : proc.pkgList) {
-                            if (!persistentOrStopped.contains(p)
-                                    && !isProtected(p, selfPkg, activeMediaPkg, protectedA11y)) {
-                                allTargets.add(p);
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-
-        // Pass 1: trim prioritized background targets on Android 8-13 (Android 14 restricts
-        // killBackgroundProcesses to the caller's own UID).
-        int trimmed = 0;
-        if (canKillOtherApps()) {
+            recentCount = recentTargets.size();
             for (String pkg : allTargets) {
                 try {
                     am.killBackgroundProcesses(pkg);
@@ -322,22 +317,13 @@ final class MemoryBooster {
                 } catch (Throwable ignored) {
                 }
             }
-        }
 
-        // Trim launcher's own non-visible caches + stale temp cache files and hint GC.
-        TrimHook hook = trimHookRef.get();
-        if (hook != null) {
-            LauncherExecutors.main().post(hook::trimForBoost);
-        }
-        long clearedBytes = purgeStaleTempCache(ctx.getCacheDir(), System.currentTimeMillis() - STALE_CACHE_MS);
-        long clearedCacheKb = clearedBytes > 0L ? Math.max(1L, clearedBytes / 1024L) : 0L;
-        Runtime.getRuntime().gc();
+            TrimHook hook = trimHookRef.get();
+            if (hook != null) {
+                LauncherExecutors.main().post(hook::trimForBoost);
+            }
+            sleepQuietly(PASS1_SETTLE_MS);
 
-        // Allow kernel / lmkd time to reclaim pages from killed apps & GC.
-        sleepQuietly(PASS1_SETTLE_MS);
-
-        // Pass 2 (Android 8-13): re-sweep recent apps to catch secondary/re-cached processes.
-        if (canKillOtherApps()) {
             Set<String> pass2 = recentTargets.isEmpty() ? allTargets : recentTargets;
             for (String pkg : pass2) {
                 try {
@@ -346,17 +332,28 @@ final class MemoryBooster {
                 }
             }
             sleepQuietly(PASS2_SETTLE_MS);
+        } else {
+            // Android 14+ restricts killBackgroundProcesses to the caller's own UID: trim only launcher caches.
+            TrimHook hook = trimHookRef.get();
+            if (hook != null) {
+                LauncherExecutors.main().post(hook::trimForBoost);
+            }
         }
 
+        long clearedBytes = purgeStaleTempCache(ctx.getCacheDir(), System.currentTimeMillis() - STALE_CACHE_MS);
+        long clearedCacheKb = clearedBytes > 0L ? Math.max(1L, clearedBytes / 1024L) : 0L;
+
         Snapshot after = readSnapshot(ctx);
-        long freed = Math.max(0L, after.freeMb - before.freeMb);
+        if (canKillOtherApps()) {
+            freed = Math.max(0L, after.freeMb - before.freeMb);
+        }
 
         // Refresh Home top-bar RAM indicator immediately.
         TrimHook finishedHook = trimHookRef.get();
         if (finishedHook != null) {
             LauncherExecutors.main().post(finishedHook::onBoostFinished);
         }
-        return new BoostResult(trimmed, recentTargets.size(), freed, clearedCacheKb, before, after);
+        return new BoostResult(trimmed, recentCount, freed, clearedCacheKb, before, after);
     }
 
     /** Returns recently active non-protected apps (most-recent-first) for the RAM Manager list. */
@@ -366,8 +363,8 @@ final class MemoryBooster {
         PackageManager pm = ctx.getPackageManager();
         String selfPkg = ctx.getPackageName();
         MediaNowPlaying.State media = MediaNowPlaying.currentState(ctx);
-        String activeMediaPkg = (media != null && media.playing) ? media.packageName : null;
-        Set<String> protectedA11y = readEnabledAccessibilityPackages(ctx);
+        String activeMediaPkg = (media != null && !media.packageName.isEmpty()) ? media.packageName : null;
+        Set<String> protectedA11y = readProtectedPackages(ctx);
 
         java.util.LinkedHashMap<String, Long> ranked = new java.util.LinkedHashMap<>();
         // 1. UsageStats (accurate system-wide last-used timestamps)
@@ -429,6 +426,25 @@ final class MemoryBooster {
             }
         }
         return out;
+    }
+
+    private static Set<String> readProtectedPackages(Context ctx) {
+        Set<String> pkgs = new HashSet<>(readEnabledAccessibilityPackages(ctx));
+        try {
+            String ime = Settings.Secure.getString(
+                    ctx.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+            if (ime != null && !ime.isEmpty()) {
+                int slash = ime.indexOf('/');
+                pkgs.add(slash > 0 ? ime.substring(0, slash) : ime);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            String liveTv = Config.load(ctx).liveTvPackage;
+            if (liveTv != null && !liveTv.isEmpty()) pkgs.add(liveTv);
+        } catch (Throwable ignored) {
+        }
+        return pkgs;
     }
 
     private static Set<String> readEnabledAccessibilityPackages(Context ctx) {

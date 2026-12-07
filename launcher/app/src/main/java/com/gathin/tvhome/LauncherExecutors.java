@@ -5,15 +5,17 @@ import android.os.Looper;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Shared single-thread background executor and main-thread handler for launcher I/O
- * (Config loading, wallpaper decoding, and file checks) to avoid thread proliferation
- * on 2 GB RAM / Cortex-A55 TVs.
+ * Bounded 2-thread background executor and main-thread handler for launcher I/O
+ * (Config loading, wallpaper decoding, tile icons, and file checks) to avoid head-of-line
+ * blocking while preventing thread proliferation on 1-2 GB RAM / Cortex-A55 TVs.
  */
 final class LauncherExecutors {
-    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "TvHome-IO");
+    private static final AtomicInteger THREAD_ID = new AtomicInteger(1);
+    private static final ExecutorService IO = Executors.newFixedThreadPool(2, r -> {
+        Thread t = new Thread(r, "TvHome-IO-" + THREAD_ID.getAndIncrement());
         t.setPriority(Thread.NORM_PRIORITY - 1);
         return t;
     });

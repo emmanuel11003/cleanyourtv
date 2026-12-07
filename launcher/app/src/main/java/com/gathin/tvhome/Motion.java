@@ -56,12 +56,27 @@ final class Motion {
 
     static final DecelerateInterpolator EASE_OUT = new DecelerateInterpolator(2.0f);
     private static final DecelerateInterpolator SMOOTH_DECEL = new DecelerateInterpolator(1.6f);
+    private static volatile float animationScale = 1f;
 
     private Motion() {
     }
 
-    /** True when system animator duration scale is non-zero (safe in plain JVM tests). */
+    static void setAnimationScale(float scale) {
+        animationScale = Config.clampAnimationScale(scale, 1f);
+    }
+
+    static float getAnimationScale() {
+        return animationScale;
+    }
+
+    static long scaleDuration(long baseMs) {
+        if (baseMs <= 0L) return 0L;
+        return Math.max(0L, Math.round(baseMs * animationScale));
+    }
+
+    /** True when system animator duration scale and launcher animation_scale are non-zero. */
     static boolean animatorsEnabled() {
+        if (animationScale <= 0f) return false;
         try {
             return ValueAnimator.areAnimatorsEnabled();
         } catch (Throwable ignored) {
@@ -87,7 +102,7 @@ final class Motion {
                 v.animate()
                         .scaleX(hasFocus ? targetScale : 1f)
                         .scaleY(hasFocus ? targetScale : 1f)
-                        .setDuration(120)
+                        .setDuration(scaleDuration(120))
                         .setInterpolator(EASE_OUT)
                         .start();
             } else {
@@ -187,7 +202,7 @@ final class Motion {
             }
             return;
         }
-        final long fullDur = reducedMotion ? REDUCED_MS : DRAWER_OPEN_MS;
+        final long fullDur = scaleDuration(reducedMotion ? REDUCED_MS : DRAWER_OPEN_MS);
         if (panel == null) {
             if (scrim != null) {
                 scrim.animate().cancel();
@@ -264,7 +279,7 @@ final class Motion {
         panel.setTranslationX((rtl ? -28f : 28f) * density);
         panel.animate()
                 .translationX(0f)
-                .setDuration(155L)
+                .setDuration(scaleDuration(155L))
                 .setInterpolator(EASE_OUT)
                 .start();
     }
@@ -292,7 +307,7 @@ final class Motion {
             return;
         }
         float offEdgeX = drawerOffEdgeX(panel, density);
-        long baseDur = reducedMotion ? 70L : DRAWER_CLOSE_MS;
+        long baseDur = scaleDuration(reducedMotion ? 70L : DRAWER_CLOSE_MS);
         long dur = baseDur;
         if (!reducedMotion) {
             float curX = panel.getTranslationX();
@@ -340,7 +355,7 @@ final class Motion {
             }
             return;
         }
-        long dur = reducedMotion ? REDUCED_MS : MODAL_OPEN_MS;
+        long dur = scaleDuration(reducedMotion ? REDUCED_MS : MODAL_OPEN_MS);
         if (scrim != null) {
             scrim.animate().cancel();
             scrim.setAlpha(0f);
@@ -384,7 +399,7 @@ final class Motion {
             finishOnce.run();
             return;
         }
-        long dur = reducedMotion ? 70L : MODAL_CLOSE_MS;
+        long dur = scaleDuration(reducedMotion ? 70L : MODAL_CLOSE_MS);
         if (scrim != null) {
             scrim.animate().cancel();
             scrim.animate().alpha(0f).setDuration(dur).setInterpolator(SMOOTH_DECEL).start();
@@ -405,6 +420,7 @@ final class Motion {
     /** Native Blue long-press / context menu open: 0.94 -> 1.00 scale + fade over 175ms. */
     static void animatePopupOpen(View panel, boolean animations, boolean reducedMotion) {
         if (panel == null) return;
+        panel.forceHasOverlappingRendering(false);
         panel.animate().cancel();
         if (!animations || !animatorsEnabled()) {
             panel.setAlpha(1f);
@@ -412,7 +428,7 @@ final class Motion {
             panel.setScaleY(1f);
             return;
         }
-        long dur = reducedMotion ? REDUCED_MS : POPUP_OPEN_MS;
+        long dur = scaleDuration(reducedMotion ? REDUCED_MS : POPUP_OPEN_MS);
         float startScale = reducedMotion ? 1f : POPUP_OPEN_START_SCALE;
         panel.setAlpha(0f);
         panel.setScaleX(startScale);
@@ -433,8 +449,9 @@ final class Motion {
             if (onDone != null) onDone.run();
             return;
         }
+        panel.forceHasOverlappingRendering(false);
         panel.animate().cancel();
-        long dur = reducedMotion ? 70L : POPUP_CLOSE_MS;
+        long dur = scaleDuration(reducedMotion ? 70L : POPUP_CLOSE_MS);
         float endScale = reducedMotion ? 1f : POPUP_CLOSE_END_SCALE;
         panel.animate()
                 .alpha(0f)
@@ -452,7 +469,7 @@ final class Motion {
         if (v == null || !animate || !animatorsEnabled()) return;
         v.animate().cancel();
         v.animate().scaleX(PRESS_SCALE).scaleY(PRESS_SCALE)
-                .setDuration(PRESS_MS).setInterpolator(SMOOTH_DECEL).start();
+                .setDuration(scaleDuration(PRESS_MS)).setInterpolator(SMOOTH_DECEL).start();
     }
 
     static void animateButtonPressUp(View v, boolean animate, float focusedScale) {
@@ -465,6 +482,6 @@ final class Motion {
         }
         v.animate().cancel();
         v.animate().scaleX(target).scaleY(target)
-                .setDuration(PRESS_MS).setInterpolator(EASE_OUT).start();
+                .setDuration(scaleDuration(PRESS_MS)).setInterpolator(EASE_OUT).start();
     }
 }

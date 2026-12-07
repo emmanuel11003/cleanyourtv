@@ -54,6 +54,8 @@ final class Config {
     static final String SHOW_NOW_PLAYING_QS_KEY = "show_now_playing_quick_settings";
     static final String STARTUP_DEST_KEY = "startup_destination";
     static final String QS_HIDDEN_TILES_KEY = "qs_hidden_tiles";
+    static final String PREFS_SCHEMA_VERSION_KEY = "prefs_schema_version";
+    static final int CURRENT_PREFS_SCHEMA_VERSION = 4;
     static final String STARTUP_HOME = "home";
     static final String STARTUP_LIVE_TV = "live_tv";
     static final String STARTUP_APP = "app";
@@ -474,7 +476,7 @@ final class Config {
     }
 
     private static final Object CACHE_LOCK = new Object();
-    private static final long FAST_CACHE_TTL_NS = 2_500_000_000L;
+    private static final long FAST_CACHE_TTL_NS = 10_000_000_000L;
     private static Config cachedConfig;
     private static String cachedKey;
     private static long cachedRev = Long.MIN_VALUE;
@@ -702,6 +704,7 @@ final class Config {
         boolean singleRow = res.getBoolean(R.bool.single_row);
         boolean dockBandAll = res.getBoolean(R.bool.dock_band_all);
         String appearance = TvOsTheme.APPEARANCE_DARK;
+        boolean reduceTransparency = false;
         boolean applied = false;
 
         File dir = dir(ctx);
@@ -827,6 +830,7 @@ final class Config {
             glowStyle = string(json, "glow_style", glowStyle);
             glassStyle = string(json, "glass_style", glassStyle);
             appearance = TvOsTheme.normalizeAppearance(string(json, APPEARANCE_KEY, appearance));
+            reduceTransparency = bool(json, REDUCE_TRANSPARENCY_KEY, reduceTransparency);
         }
         // A top-bar app is moved there, not copied: it leaves the grid.
         for (String pkg : topBarApps) if (!hidden.contains(pkg)) hidden.add(pkg);
@@ -839,6 +843,7 @@ final class Config {
         // A theme push or reset invalidates choices made on the TV. On first use, remember the
         // current theme without clearing choices from an older launcher version.
         SharedPreferences choices = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE);
+        migratePreferences(choices);
         // Unmounted storage looks like a theme reset; compare only once the file is readable.
         if (mounted) syncThemeChoices(choices, dir, file);
         String homeSizePreset = TvOsTheme.normalizeHomeSize(prefStr(choices, HOME_SIZE_KEY, ""));
@@ -954,11 +959,12 @@ final class Config {
         if (choices.contains("open_on_start_network_wait")) {
             openOnStartNetworkWait = Math.max(0, Math.min(600, prefInt(choices, "open_on_start_network_wait", openOnStartNetworkWait)));
         }
-        if (openOnStartOnWake || (!STARTUP_HOME.equals(startupDest) && !prefStr(choices, OpenOnStart.KEY, "").isEmpty())) {
+        if (openOnStartOnWake || (!STARTUP_HOME.equals(startupDest) && !STARTUP_LIVE_TV.equals(startupDest)
+                && !prefStr(choices, OpenOnStart.KEY, "").isEmpty())) {
             openOnStartChoice = true;
         }
         // Accessibility & Now Playing independent switches (defaulting to current v8 behavior)
-        boolean reduceTransparency = prefBool(choices, REDUCE_TRANSPARENCY_KEY, false);
+        reduceTransparency = prefBool(choices, REDUCE_TRANSPARENCY_KEY, reduceTransparency);
         boolean showNowPlayingHome = prefBool(choices, SHOW_NOW_PLAYING_HOME_KEY, true);
         boolean showNowPlayingQuickSettings = prefBool(choices, SHOW_NOW_PLAYING_QS_KEY, true);
         File wallpaper = dir != null ? new File(dir, WALLPAPER_NAME) : null;
@@ -1085,6 +1091,7 @@ final class Config {
             "show_greeting", "date_below_clock", "header_white", "clock_glow", "back_opens_clock",
             "home_idle_clock_minutes", "reduced_motion", "focus_overshoot", "always_show_names",
             REDUCE_TRANSPARENCY_KEY, APPEARANCE_KEY, HOME_SIZE_KEY, SHOW_NOW_PLAYING_HOME_KEY, SHOW_NOW_PLAYING_QS_KEY,
+            QS_HIDDEN_TILES_KEY,
             "reorder_button", "launcher_settings_button", "top_menu", "show_home_settings_shortcut",
             "tile_menu", "uniform_tiles", "module_cards", "inputs_connected_only", "inputs_cec_state_only",
             "wifi_status_color", "wifi_status_warnings", "vpn_pill", "icon_only_buttons", "icon_only_inputs", "icon_only_vpn"
@@ -1098,6 +1105,51 @@ final class Config {
     static boolean hasOnTvChoices(SharedPreferences choices) {
         for (String key : ON_TV_CHOICE_KEYS) if (choices.contains(key)) return true;
         return false;
+    }
+
+    /**
+     * Forward-only, idempotent SharedPreferences migration across launcher versions.
+     * Preserves all existing user choices while harmonizing legacy preference keys.
+     */
+    static void migratePreferences(SharedPreferences sp) {
+        if (sp == null) return;
+        int ver = prefInt(sp, PREFS_SCHEMA_VERSION_KEY, 0);
+        if (ver >= CURRENT_PREFS_SCHEMA_VERSION) return;
+        SharedPreferences.Editor ed = sp.edit();
+        if (ver < 1) {
+            if (sp.contains(APPEARANCE_KEY)) {
+                ed.putString(APPEARANCE_KEY, TvOsTheme.normalizeAppearance(prefStr(sp, APPEARANCE_KEY, TvOsTheme.APPEARANCE_DARK)));
+            }
+            if (!sp.contains(HOME_SIZE_KEY) && sp.contains("columns")) {
+                int cols = prefInt(sp, "columns", -1);
+                if (cols == 6) ed.putString(HOME_SIZE_KEY, TvOsTheme.SIZE_DEFAULT);
+                else if (cols == 5) ed.putString(HOME_SIZE_KEY, TvOsTheme.SIZE_LARGE);
+                else if (cols >= 4 && cols <= 7) ed.putString(HOME_SIZE_KEY, TvOsTheme.SIZE_CUSTOM);
+            }
+        }
+        if (ver < 2) {
+            if (!sp.contains(STARTUP_DEST_KEY) && (sp.contains("boot_to_live_tv") || sp.contains(OpenOnStart.KEY)
+                    || sp.contains("open_on_start_choice"))) {
+                String startPkg = prefStr(sp, OpenOnStart.KEY, "").trim();
+                boolean wantApp = prefBool(sp, "open_on_start_choice", false) && !startPkg.isEmpty();
+                boolean wantLive = prefBool(sp, "boot_to_live_tv", false);
+                if (wantApp) ed.putString(STARTUP_DEST_KEY, STARTUP_APP);
+                else if (wantLive) ed.putString(STARTUP_DEST_KEY, STARTUP_LIVE_TV);
+                else if (sp.contains("boot_to_live_tv") || sp.contains("open_on_start_choice")) {
+                    ed.putString(STARTUP_DEST_KEY, STARTUP_HOME);
+                }
+            }
+        }
+        if (ver < 4) {
+            if (!sp.contains(SCREENSAVER_BG_KEY) && (sp.contains("clock_wallpaper") || sp.contains("clock_glow"))) {
+                if (prefBool(sp, "clock_wallpaper", false)) {
+                    ed.putString(SCREENSAVER_BG_KEY, "wallpaper");
+                } else if (sp.contains("clock_glow") && !prefBool(sp, "clock_glow", true)) {
+                    ed.putString(SCREENSAVER_BG_KEY, "black");
+                }
+            }
+        }
+        ed.putInt(PREFS_SCHEMA_VERSION_KEY, CURRENT_PREFS_SCHEMA_VERSION).apply();
     }
 
     private static void syncThemeChoices(SharedPreferences choices, File dir, File config) {

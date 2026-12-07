@@ -441,16 +441,23 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private RecyclerView.OnScrollListener pendingFocusScroll;
 
     final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable wifiUpdateTask = this::updateWifiLabel;
+
+    private void scheduleWifiUpdate() {
+        handler.removeCallbacks(wifiUpdateTask);
+        handler.postDelayed(wifiUpdateTask, 120L);
+    }
+
     /** Refreshes the network pill when the connection changes: at boot Wi-Fi often connects after Home is shown. */
     private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
         @Override
         public void onAvailable(@NonNull Network network) {
-            handler.post(MainActivity.this::updateWifiLabel);
+            scheduleWifiUpdate();
         }
 
         @Override
         public void onLost(@NonNull Network network) {
-            handler.post(MainActivity.this::updateWifiLabel);
+            scheduleWifiUpdate();
         }
 
         /** wifi_status_warnings follows validation; signal-strength updates also land here, so skip those. */
@@ -463,7 +470,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (validated && startPending != null) handler.post(openWhenOnline);
             if (validated == lastValidated) return;
             lastValidated = validated;
-            if (wifiNoInternetTint != null) handler.post(MainActivity.this::updateWifiLabel);
+            if (wifiNoInternetTint != null) scheduleWifiUpdate();
         }
     };
     /** Shows the Inputs pill once the TV registers an input: at boot HDMI inputs can appear after Home is shown. */
@@ -482,12 +489,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private final ConnectivityManager.NetworkCallback vpnCallback = new ConnectivityManager.NetworkCallback() {
         @Override
         public void onAvailable(@NonNull Network network) {
-            handler.post(MainActivity.this::updateWifiLabel);
+            scheduleWifiUpdate();
         }
 
         @Override
         public void onLost(@NonNull Network network) {
-            handler.post(MainActivity.this::updateWifiLabel);
+            scheduleWifiUpdate();
         }
     };
     private final IntentFilter packageFilter = new IntentFilter();
@@ -539,7 +546,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (festive) updateWifiLabel();
             sky.update();
             wallpaperPlayer.update();
-            checkAppearanceBoundary();
+            if (cfg != null && TvOsTheme.APPEARANCE_AUTO.equals(cfg.appearance)) {
+                checkAppearanceBoundary();
+            }
             handler.postDelayed(this, MINUTE_MS);
         }
     };
@@ -568,6 +577,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // config.xml, overlaid by config.json from a pushed theme (see Config and tools/theme.sh).
         Config cfg = Config.load(this);
         this.cfg = cfg;
+        Motion.setAnimationScale(cfg.animationScale);
         homeAppKeys = RemoteKeys.parseAppKeys(cfg.appKeys);
         clockFormat = cfg.clockFormat;
         ClockFormat.apply(getWindow().getDecorView(), clockFormat);
@@ -1032,7 +1042,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         });
         btnReorder = findViewById(R.id.btnReorder);
         btnReorder.setOnClickListener(v -> toggleReorder());
-        btnReorder.setVisibility(View.GONE);
+        btnReorder.setVisibility(cfg.reorderButton ? View.VISIBLE : View.GONE);
         if (!cfg.showNetworkPill) btnWifi.setVisibility(View.GONE);
         showInputsPill = cfg.showInputsPill;
         showInputsMenuRow = cfg.showInputsPill;
@@ -1654,7 +1664,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         final String returnKey = lastFocusedKey;
         final int returnSlot = lastFocused;
         final boolean restoreFocus = appLibrary == null && (animate || grid.hasFocus());
-        if (restoreFocus) {
+        if (restoreFocus && (animate || rebuild)) {
             glassShown = false;
             glass.setAlpha(0f);
             heroShown = false;
@@ -1812,6 +1822,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         handler.removeCallbacks(appearanceBoundaryCheck);
         handler.removeCallbacks(playPetalShowerTask);
         handler.removeCallbacks(openWhenOnline);
+        handler.removeCallbacks(wifiUpdateTask);
         startPending = null;   // leaving Home before the network came back: the boot's app stays closed
         stopStats();
         if (gameDay != null) gameDay.stop();
@@ -1878,14 +1889,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
+        if (MemoryTrimPolicy.shouldTrimSecondaryCaches(level, started)) {
+            WallpaperCache.clearSlot(WallpaperCache.SLOT_SCREENSAVER);
+            NotificationPanelActivity.clearCache();
+            SpotlightDialog.clearCache();
+        }
         // RUNNING_LOW and CRITICAL also arrive while Home is visible when an accessibility service keeps the
         // process in the foreground; never blank the screen the owner is looking at.
         if (!MemoryTrimPolicy.shouldRelease(level, started)) return;
         AppAdapter.clearArtCache();
-        SpotlightDialog.clearCache();
-        NotificationPanelActivity.clearCache();
         AppleTvUi.clearDrawableCaches();
-        adapter.clear();
+        adapter.clearForTrim();
         // Detach the adapter too: with Home stopped no layout pass runs, so the tile views (and the bitmaps
         // they hold) would stay attached until Home comes back. setAdapter(null) recycles them now.
         grid.setAdapter(null);
@@ -1897,7 +1911,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             heroArt.animate().cancel();
             heroArt.setImageDrawable(null);
         }
-        if (unifiedBackdrop()) renderSinglePassBackdrop();
+        if (unifiedBackdrop()) releaseSinglePassBackdrop();
         heroArtCache.evictAll();
         heroArtKey = null;
         wallpaperPlayer.releaseForMemoryPressure();
@@ -3778,7 +3792,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (st == null) return;
         View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
         LinearLayout rows = panel.findViewById(R.id.rows);
-        TvOsTheme.Palette palette = TvOsTheme.resolve(this, Config.load(this));
+        TvOsTheme.Palette palette = TvOsTheme.resolve(this, this.cfg != null ? this.cfg : Config.load(this));
         HomeMenus.bindPopupHeader(this, panel, getDrawable(R.drawable.ic_music), st.title, st.artist, palette);
         PopupWindow popup = HomeMenus.glassPopup(this, panel, (int) (240 * density));
         HomeMenus.addActionMenuRow(getLayoutInflater(), rows, popup, R.drawable.ic_music, R.string.media_play_pause, false,
@@ -4609,7 +4623,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         String label = adapter.labelAt(position);
         View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
         LinearLayout rows = panel.findViewById(R.id.rows);
-        TvOsTheme.Palette palette = TvOsTheme.resolve(this, Config.load(this));
+        TvOsTheme.Palette palette = TvOsTheme.resolve(this, this.cfg != null ? this.cfg : Config.load(this));
         Drawable appIcon = null;
         try {
             appIcon = getPackageManager().getApplicationIcon(pkg);

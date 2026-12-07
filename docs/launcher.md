@@ -34,7 +34,7 @@ Themes set the same keys plus a background colour and a wallpaper.
 
 ## Launcher settings and the default home
 
-Click **Settings** for the TV's own settings. Hold OK on it for its menu:
+Click **Settings** (or open Launcher settings directly when `launcher_settings_button` is on) to configure CleanYourTV, or hold OK on **Settings** for its quick menu:
 
 - **Launcher settings**. With `launcher_settings_button` a click opens those instead, and the menu
   leaves the row out.
@@ -43,32 +43,27 @@ Click **Settings** for the TV's own settings. Hold OK on it for its menu:
   Android's has no row for, such as Xiaomi's Account & Security with the ADB switch.
 - **Module cards**, with `module_cards`.
 - **Edit dock**, with `dock_row`.
+- **Search**, opening the quick app and action Spotlight search.
+- **Wi-Fi Wallpaper & Backup Sync**, starting the on-demand local Wi-Fi server for uploading wallpapers and exporting/restoring JSON backups from a phone browser.
 - **Reorder apps**: OK picks an app up, the arrows move it, Back places it, and Back again finishes.
   With `tile_menu` (on by default since 3.3), holding OK on a tile offers **Move**, which picks that app up straight away.
 - **Restart…** while `HomeKeyService` runs, which opens the system power menu (a launcher may not
   restart the TV itself).
 
-The launcher's own page has these rows, top to bottom:
+Launcher settings organizes every preference into ten categories:
 
-- **Reorder apps**, only with `launcher_settings_button`, the same as the menu's.
-- **Apps per row** 4, 5, 6 or 7; **Rows below dock** 0 to 3, how many rows of tiles stay visible under the
-  dock band; **Dock band opacity** 100%, 70%, 50% or 30%. The last two only do anything while the dock is
-  its own row (`dock_row`, on by default).
-- **Clock**: **System** follows the TV's 12- or 24-hour setting; **12-hour** or **24-hour** sets the launcher's
-  clocks (Home and the clock screensaver) to that, whatever the TV uses (`clock_format` in a theme).
-- **Wallpaper**: one picture from the theme's collection (or its `wallpaper.jpg`), **None**, or **Theme
-  default**. A pick holds that picture and stops the rotation until you choose Theme default, press
-  Follow theme, or push the theme again.
-- **Animations** on or off, and **Advanced effects** (tile lift, icon zoom and smooth ambient-colour
-  transitions; they may use more memory) once animations are on.
-- **Open on start**, only with `open_on_start_choice`: Off, or an app that opens instead of Home the first
-  time Home comes up after the TV starts. Once per boot, so Home and Back still reach the launcher.
-- **Follow theme (reset on-TV choices)**, which clears every choice above. Pushing or resetting a theme
-  clears them too.
-- **Choose default home** opens Android's home picker, and **TV system settings** the TV's own settings
-  page.
+- **General**: **Appearance** (Light, Dark, Automatic appearance, **Apps per row** 4, 5, 6 or 7, **Wallpaper** selection, **Animations**, **Advanced effects**, Interface sounds, Glass & Glow effects), **Clock & Header** (**Clock**: **System**, **12-hour** or **24-hour**; greeting and date styling), **Accessibility** (Reduce Transparency), **Language (Android Settings)**, and **About CleanYourTV**.
+- **Home Screen**: **Home Layout** (**Apps per row** 4, 5, 6 or 7, **Rows below dock** 0 to 3, **Dock band opacity** 100%, 70%, 50% or 30%, Separate Dock Row, Frosted Glass Dock Band, Fade Rows Under Clock, top-bar buttons), **Cinematic Shelf**, **App Library Options**, **Tile & Input Options**, and **Follow theme (reset on-TV choices)** (which resets on-TV customization overrides).
+- **Video and Audio**: **Now Playing** visibility on Home and Quick Settings, plus Android display and audio settings shortcuts.
+- **Screen Saver**: idle timer (`home_idle_clock_minutes`), monthly calendar overlay, background style (**Black**, **Glow**, **Wallpaper**), custom screensaver image picker, and wallpaper dimming.
+- **Notifications**: view cached notifications or configure Android Notification Listener access.
+- **Remotes and Devices**: Remote Button Mapper, Quick Settings tile customization (Edit Controls), and Android Bluetooth accessory pairing.
+- **Apps**: manage **Hidden apps** and open Android application settings.
+- **Network**: live connection status, Wi-Fi pill appearance, and Android network/VPN settings.
+- **Transfer and Backup**: **Wi-Fi Wallpaper & Backup Sync**, pairing PIN rotation, and local JSON **Backup & Restore**.
+- **System**: Sleep timer, **Open on start** (**Home**, **Live TV**, or an app, plus network wait and wake behavior), **Device Compatibility** switches, **Reorder apps**, **Choose default home**, **TV system settings**, and **Optimize RAM Now** (opens RAM Cleaner & Memory).
 
-**Change the default home:** Launcher settings and the optional Default-home tile
+**Change the default home:** System settings and the optional Default-home tile
 (`show_home_settings_shortcut`) open Android's home picker. Choose the original launcher to stop using
 CleanYourTV as Home, or CleanYourTV to return. The original launcher must be enabled; if the install
 script disabled it, run the [restore script](../README.md#restoring-your-tv) first. Some TVs provide no

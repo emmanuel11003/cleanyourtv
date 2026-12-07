@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.content.res.Resources;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -26,6 +27,7 @@ import android.widget.RelativeLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.lang.ref.WeakReference;
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.HashMap;
@@ -637,11 +639,15 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
         target.setImageTintList(AppleTvUi.tileIconColors(palette));
         target.setImageTintMode(PorterDuff.Mode.SRC_IN);
         target.setImageResource(R.drawable.ic_notifications);
-        final PackageManager localPm = pm;
+        final PackageManager localPm = getApplicationContext().getPackageManager();
+        final WeakReference<ImageView> targetRef = new WeakReference<>(target);
+        final Resources res = getApplicationContext().getResources();
+        final int iconPx = Math.max(24, dp(36));
         LauncherExecutors.io().execute(() -> {
             Drawable loaded;
             try {
-                loaded = localPm.getApplicationIcon(pkg);
+                loaded = AppAdapter.optimizeDrawable(getApplicationContext(),
+                        localPm.getApplicationIcon(pkg), iconPx, iconPx);
             } catch (PackageManager.NameNotFoundException | RuntimeException e) {
                 loaded = null;
             }
@@ -651,11 +657,12 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
                 }
                 final Drawable finalIcon = loaded;
                 LauncherExecutors.main().post(() -> {
-                    if (!isFinishing() && !isDestroyed() && target.isAttachedToWindow()
-                            && pkg.equals(target.getTag())) {
+                    ImageView iv = targetRef.get();
+                    if (iv != null && !isFinishing() && !isDestroyed() && iv.isAttachedToWindow()
+                            && pkg.equals(iv.getTag())) {
                         Drawable.ConstantState cs = finalIcon.getConstantState();
-                        target.setImageTintList(null);
-                        target.setImageDrawable(cs != null ? cs.newDrawable(getResources()) : finalIcon);
+                        iv.setImageTintList(null);
+                        iv.setImageDrawable(cs != null ? cs.newDrawable(res) : finalIcon);
                     }
                 });
             }
@@ -672,7 +679,8 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
     private void bindAppLabelAsync(TextView target, String pkg) {
         if (pkg == null || pkg.isEmpty()) return;
         target.setTag(pkg);
-        final PackageManager localPm = pm;
+        final PackageManager localPm = getApplicationContext().getPackageManager();
+        final WeakReference<TextView> targetRef = new WeakReference<>(target);
         LauncherExecutors.io().execute(() -> {
             CharSequence label = pkg;
             try {
@@ -689,9 +697,10 @@ public final class NotificationPanelActivity extends Activity implements GuardRe
             final String text = label.toString().trim();
             if (!text.isEmpty()) {
                 LauncherExecutors.main().post(() -> {
-                    if (!isFinishing() && !isDestroyed() && target.isAttachedToWindow()
-                            && pkg.equals(target.getTag())) {
-                        target.setText(text);
+                    TextView tv = targetRef.get();
+                    if (tv != null && !isFinishing() && !isDestroyed() && tv.isAttachedToWindow()
+                            && pkg.equals(tv.getTag())) {
+                        tv.setText(text);
                     }
                 });
             }

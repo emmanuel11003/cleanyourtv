@@ -160,7 +160,9 @@ class SonySettingsKeyNoteTest(unittest.TestCase):
     def test_the_vendor_list_is_only_read_when_the_action_resolves_to_nothing(self):
         # The note's second claim: putting com.sony.dtv.smartui in settings_fallback_components would
         # not reach it while Settings.ACTION_SETTINGS resolves on the set.
-        resolved = self.system_settings.index("if (resolved != null && !resolved.activityInfo.name.contains(\"CTSDummy\")) return standard;")
+        resolved = self.system_settings.index("if (!isStub(resolved)) return standard;")
+        self.assertIn("static boolean isStub(ResolveInfo ri)", self.system_settings)
+        self.assertIn('.contains("CTSDummy")', self.system_settings)
         vendor = self.system_settings.index("Intent vendor = vendorIntent(context);")
         self.assertLess(resolved, vendor)
 

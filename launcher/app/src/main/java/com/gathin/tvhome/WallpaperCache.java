@@ -73,6 +73,15 @@ final class WallpaperCache {
         }
     }
 
+    /** Releases a single cached wallpaper slot (e.g. screensaver slot on UI_HIDDEN). */
+    static void clearSlot(int slot) {
+        if (slot < 0 || slot >= BITMAPS.length) return;
+        synchronized (LOCK) {
+            KEYS[slot] = null;
+            BITMAPS[slot] = null;
+        }
+    }
+
     /** Resolves which external file (or null for bundled default_wallpaper) the screensaver should show. */
     static File resolveScreensaverFile(Context ctx, Config cfg) {
         SharedPreferences choices = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
@@ -117,11 +126,11 @@ final class WallpaperCache {
         final int shade = cfg.clockWallpaperDim > 0 ? (cfg.clockWallpaperDim * 255 / 100) << 24 : 0;
         final DisplayMetrics dm = appCtx.getResources().getDisplayMetrics();
         final int w = dm.widthPixels, h = dm.heightPixels;
-        LauncherExecutors.io().execute(() -> {
+        LauncherExecutors.main().postDelayed(() -> LauncherExecutors.io().execute(() -> {
             File file = resolveScreensaverFile(appCtx, cfg);
             getOrDecode(SLOT_SCREENSAVER, appCtx, file, R.drawable.default_wallpaper,
                     w, h, shade, Bitmap.Config.RGB_565);
-        });
+        }), 1200L);
     }
 
     static Bitmap decodeFile(File file, int screenW, int screenH, int shade, Bitmap.Config bitmapConfig) {
@@ -160,8 +169,16 @@ final class WallpaperCache {
             if (screenW > 0 && screenH > 0) {
                 options.inJustDecodeBounds = true;
                 BitmapFactory.decodeResource(res, resId, options);
-                if (options.outWidth > 0 && options.outHeight > 0) {
-                    options.inSampleSize = WallpaperSize.sampleSize(options.outWidth, options.outHeight, screenW, screenH);
+                int w = options.outWidth, h = options.outHeight;
+                if (w > 0 && h > 0) {
+                    int sample = WallpaperSize.sampleSize(w, h, screenW, screenH);
+                    options.inSampleSize = sample;
+                    int[] scale = WallpaperSize.coverScale(w / sample, h / sample, screenW, screenH);
+                    if (scale != null) {
+                        options.inScaled = true;
+                        options.inDensity = scale[0];
+                        options.inTargetDensity = scale[1];
+                    }
                 }
                 options.inJustDecodeBounds = false;
             }

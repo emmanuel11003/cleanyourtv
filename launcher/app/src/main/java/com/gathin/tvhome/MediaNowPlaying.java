@@ -56,6 +56,12 @@ final class MediaNowPlaying {
         @Override
         public void onPlaybackStateChanged(PlaybackState state) {
             if (!started) return;
+            if (state == null || state.getState() == PlaybackState.STATE_NONE
+                    || state.getState() == PlaybackState.STATE_STOPPED
+                    || state.getState() == PlaybackState.STATE_ERROR) {
+                refresh();
+                return;
+            }
             notifyListener();
         }
 

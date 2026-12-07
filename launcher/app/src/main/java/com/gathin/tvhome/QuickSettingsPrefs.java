@@ -62,23 +62,17 @@ final class QuickSettingsPrefs {
         Set<String> hidden = new LinkedHashSet<>(decodeSet(prefs.getString(Config.QS_HIDDEN_TILES_KEY, "")));
         boolean changed = visible ? hidden.remove(tileId) : hidden.add(tileId);
         if (!changed) return;
-        long rev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
         prefs.edit()
                 .putString(Config.QS_HIDDEN_TILES_KEY, encodeSet(hidden))
-                .putLong(Config.SETTINGS_REVISION_KEY, rev)
                 .apply();
-        Config.invalidateCache();
     }
 
     static void resetDefaults(Context ctx) {
         if (ctx == null) return;
         SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
-        long rev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0L) + 1L;
         prefs.edit()
                 .remove(Config.QS_HIDDEN_TILES_KEY)
-                .putLong(Config.SETTINGS_REVISION_KEY, rev)
                 .apply();
-        Config.invalidateCache();
     }
 
     static int visibleTileCount(Set<String> hiddenTiles) {
