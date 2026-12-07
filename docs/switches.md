@@ -73,6 +73,12 @@ rule sit on its wanted list until a screenshot arrives.
 | `glow_snap` | <img src="switches/glow_snap.jpg" width="320" alt="glow_snap on a TV: the glow in Netflix red behind the dock"> |
 | `settings_key_clear_task` | <img src="switches/settings_key_clear_task.jpg" width="320" alt="settings_key_clear_task on a TV: the TV Settings screen the gear opens"> |
 | `animation_scale` | <img src="switches/animation_scale.jpg" width="320" alt="animation_scale on a Haier TV: Home transitions and dock focus at default 0.5x scale"> |
+| `build_resolution_profile` | <img src="switches/display_profile.jpg" width="320" alt="build_resolution_profile: 1080p and 4K launcher editions rendered on the Haier MatrixTV"> |
+| `wallpaper_max_decode_width` | <img src="switches/display_profile.jpg" width="320" alt="wallpaper_max_decode_width: wallpaper horizontal decode cap (1920 for 1080p, 3840 for 4K)"> |
+| `wallpaper_max_decode_height` | <img src="switches/display_profile.jpg" width="320" alt="wallpaper_max_decode_height: wallpaper vertical decode cap (1080 for 1080p, 2160 for 4K)"> |
+| `tile_max_width_px` | <img src="switches/display_profile.jpg" width="320" alt="tile_max_width_px: tile banner width cap (440 px for 1080p, 880 px for 4K)"> |
+| `tile_max_height_px` | <img src="switches/display_profile.jpg" width="320" alt="tile_max_height_px: tile banner height cap (248 px for 1080p, 496 px for 4K)"> |
+| `icon_max_side_px` | <img src="switches/display_profile.jpg" width="320" alt="icon_max_side_px: app icon decode cap (160 px for 1080p, 320 px for 4K)"> |
 
 `icon_tiles` is a `config.xml` key rather than a theme key, as its type cell in the Keys table says: the
 launcher reads its package list from the built-in array (`AppAdapter.java` reads
