@@ -3,6 +3,7 @@ package com.gathin.tvhome;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -12,7 +13,7 @@ import java.util.Set;
 /**
  * Persists user visibility choices for Quick Settings optional tiles in {@link Config#SETTINGS_NAME}
  * so they survive restarts and participate in {@link SettingsBackup}.
- * All optional tiles default to visible on upgrade so existing installations keep their full grid.
+ * Original tiles use hidden IDs. New switches use +key for explicit opt-in in the same backup field.
  */
 final class QuickSettingsPrefs {
     static final String TILE_SCREENSAVER = "screensaver";
@@ -26,7 +27,7 @@ final class QuickSettingsPrefs {
     static final String TILE_NOTIFICATIONS = "notifications";
     static final String TILE_BOOST_RAM = "boost_ram";
 
-    static final List<String> ALL_TILES = Collections.unmodifiableList(Arrays.asList(
+    static final List<String> DEFAULT_TILES = Collections.unmodifiableList(Arrays.asList(
             TILE_SCREENSAVER,
             TILE_INPUTS,
             TILE_DISPLAY,
@@ -39,6 +40,13 @@ final class QuickSettingsPrefs {
             TILE_BOOST_RAM
     ));
 
+    static final List<String> ALL_TILES;
+    static {
+        List<String> tiles = new ArrayList<>(DEFAULT_TILES);
+        for (QuickToggle toggle : QuickToggle.values()) tiles.add(toggle.key);
+        ALL_TILES = Collections.unmodifiableList(tiles);
+    }
+
     private QuickSettingsPrefs() {}
 
     static Set<String> loadHiddenTiles(Context ctx) {
@@ -49,6 +57,9 @@ final class QuickSettingsPrefs {
 
     static boolean isTileVisible(Set<String> hiddenTiles, String tileId) {
         if (tileId == null || tileId.isEmpty()) return false;
+        if (QuickToggle.find(tileId) != null) {
+            return hiddenTiles != null && hiddenTiles.contains("+" + tileId);
+        }
         return hiddenTiles == null || !hiddenTiles.contains(tileId);
     }
 
@@ -60,11 +71,16 @@ final class QuickSettingsPrefs {
         if (ctx == null || tileId == null || tileId.isEmpty()) return;
         SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
         Set<String> hidden = new LinkedHashSet<>(decodeSet(prefs.getString(Config.QS_HIDDEN_TILES_KEY, "")));
-        boolean changed = visible ? hidden.remove(tileId) : hidden.add(tileId);
-        if (!changed) return;
+        if (!updateVisibility(hidden, tileId, visible)) return;
         prefs.edit()
                 .putString(Config.QS_HIDDEN_TILES_KEY, encodeSet(hidden))
                 .apply();
+    }
+
+    static boolean updateVisibility(Set<String> choices, String id, boolean visible) {
+        boolean optIn = QuickToggle.find(id) != null;
+        String token = optIn ? "+" + id : id;
+        return visible == optIn ? choices.add(token) : choices.remove(token);
     }
 
     static void resetDefaults(Context ctx) {

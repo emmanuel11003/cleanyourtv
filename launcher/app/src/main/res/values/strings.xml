@@ -389,4 +389,11 @@
     <string name="qs_unavailable" translatable="false">Unavailable</string>
     <string name="qs_sleep_adjust_hint" translatable="false">Left / Right to adjust · OK or Back to close</string>
     <string name="about_theme_native_blue" translatable="false">Native Blue</string>
+    <string name="qs_app_names" translatable="false">App names</string>
+    <string name="qs_greeting" translatable="false">Greeting</string>
+    <string name="qs_captions" translatable="false">Wallpaper captions</string>
+    <string name="qs_dock_glow" translatable="false">Dock glow</string>
+    <string name="qs_focus_glow" translatable="false">Tile glow</string>
+    <string name="qs_network_button" translatable="false">Network button</string>
+    <string name="qs_stats" translatable="false">Memory stats</string>
 </resources>

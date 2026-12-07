@@ -17,11 +17,11 @@ import static org.junit.Assert.assertTrue;
 public class AppleTvSettingsRedesignTest {
 
     @Test
-    public void quickSettingsUpgradePreservesAllTilesVisible() {
+    public void quickSettingsUpgradePreservesOriginalTiles() {
         Set<String> hidden = QuickSettingsPrefs.decodeSet("");
         assertTrue(hidden.isEmpty());
-        assertEquals(QuickSettingsPrefs.ALL_TILES.size(), QuickSettingsPrefs.visibleTileCount(hidden));
-        for (String tileId : QuickSettingsPrefs.ALL_TILES) {
+        assertEquals(10, QuickSettingsPrefs.visibleTileCount(hidden));
+        for (String tileId : QuickSettingsPrefs.DEFAULT_TILES) {
             assertTrue("Expected tile visible on upgrade: " + tileId, QuickSettingsPrefs.isTileVisible(hidden, tileId));
         }
     }
@@ -48,7 +48,7 @@ public class AppleTvSettingsRedesignTest {
         ));
         Set<String> decoded = QuickSettingsPrefs.decodeSet(QuickSettingsPrefs.encodeSet(hidden));
         assertEquals(hidden, decoded);
-        assertEquals(QuickSettingsPrefs.ALL_TILES.size() - 3, QuickSettingsPrefs.visibleTileCount(decoded));
+        assertEquals(7, QuickSettingsPrefs.visibleTileCount(decoded));
         assertTrue(QuickSettingsPrefs.isTileVisible(decoded, QuickSettingsPrefs.TILE_SCREENSAVER));
         assertTrue(QuickSettingsPrefs.isTileVisible(decoded, QuickSettingsPrefs.TILE_INPUTS));
         assertFalse(QuickSettingsPrefs.isTileVisible(decoded, QuickSettingsPrefs.TILE_DISPLAY));

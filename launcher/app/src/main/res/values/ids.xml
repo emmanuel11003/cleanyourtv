@@ -13,4 +13,12 @@
     <item name="tileRearrange" type="id" />
     <item name="tileNotifications" type="id" />
     <item name="tileBoostRam" type="id" />
+    <item name="tileUiSounds" type="id" />
+    <item name="tileNames" type="id" />
+    <item name="tileGreeting" type="id" />
+    <item name="tileCaptions" type="id" />
+    <item name="tileDockGlow" type="id" />
+    <item name="tileFocusGlow" type="id" />
+    <item name="tileNetworkButton" type="id" />
+    <item name="tileStats" type="id" />
 </resources>

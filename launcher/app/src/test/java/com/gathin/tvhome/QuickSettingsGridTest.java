@@ -28,7 +28,26 @@ public class QuickSettingsGridTest {
     private static final int FOOTER = 400;
 
     @Test
-    public void allTilesVisibleIncompleteLastRowNavigation() {
+    public void optionalSwitchesRoundTripWithoutChangingOldChoices() {
+        Set<String> choices = new HashSet<>(QuickSettingsPrefs.decodeSet("wifi,unknown"));
+        assertEquals(18, new HashSet<>(QuickSettingsPrefs.ALL_TILES).size());
+        for (QuickToggle toggle : QuickToggle.values()) {
+            assertFalse(QuickSettingsPrefs.isTileVisible(choices, toggle.key));
+            assertTrue(QuickSettingsPrefs.updateVisibility(choices, toggle.key, true));
+            assertFalse(QuickSettingsPrefs.updateVisibility(choices, toggle.key, true));
+        }
+        choices = QuickSettingsPrefs.decodeSet(QuickSettingsPrefs.encodeSet(choices));
+        assertEquals(16, QuickSettingsGrid.primaryTiles(choices).size());
+        assertFalse(QuickSettingsPrefs.isTileVisible(choices, QuickSettingsPrefs.TILE_WIFI));
+        for (QuickToggle toggle : QuickToggle.values()) {
+            assertTrue(QuickSettingsPrefs.isTileVisible(choices, toggle.key));
+            assertTrue(QuickSettingsPrefs.updateVisibility(choices, toggle.key, false));
+        }
+        assertEquals(QuickSettingsPrefs.decodeSet("wifi,unknown"), choices);
+    }
+
+    @Test
+    public void defaultTilesVisibleIncompleteLastRowNavigation() {
         Set<String> hidden = Collections.emptySet();
         List<String> primary = QuickSettingsGrid.primaryTiles(hidden);
         assertEquals(9, primary.size());

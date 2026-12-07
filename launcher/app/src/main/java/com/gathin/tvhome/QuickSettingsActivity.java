@@ -567,7 +567,25 @@ public final class QuickSettingsActivity extends Activity {
         return holder;
     }
 
+    private void showToggle(TileViewHolder holder, QuickToggle toggle) {
+        boolean enabled = toggle.enabled(this, cfg);
+        String state = getString(enabled ? R.string.on : R.string.off);
+        applyTileVisualState(holder, state, enabled ? AppleTvUi.QS_STATE_ACTIVE : AppleTvUi.QS_STATE_NORMAL);
+        holder.root.setContentDescription(getString(toggle.label) + ", " + state);
+    }
+
     private void bindTileActions(TileViewHolder holder) {
+        QuickToggle toggle = QuickToggle.find(holder.tileId);
+        if (toggle != null) {
+            showToggle(holder, toggle);
+            holder.root.setOnClickListener(view -> {
+                UiFeedback.playClick(view);
+                toggle.setEnabled(this, !toggle.enabled(this, cfg));
+                cfg = Config.load(this);
+                showToggle(holder, toggle);
+            });
+            return;
+        }
         View v = holder.root;
         switch (holder.tileId) {
             case QuickSettingsPrefs.TILE_SCREENSAVER:
@@ -823,6 +841,8 @@ public final class QuickSettingsActivity extends Activity {
     }
 
     private static int viewIdForTile(String id) {
+        QuickToggle toggle = QuickToggle.find(id);
+        if (toggle != null) return toggle.viewId;
         switch (id) {
             case QuickSettingsPrefs.TILE_SCREENSAVER: return R.id.tileScreensaver;
             case QuickSettingsPrefs.TILE_INPUTS: return R.id.tileInputs;
@@ -839,6 +859,8 @@ public final class QuickSettingsActivity extends Activity {
     }
 
     private static int tileIconRes(String id) {
+        QuickToggle toggle = QuickToggle.find(id);
+        if (toggle != null) return toggle.icon;
         switch (id) {
             case QuickSettingsPrefs.TILE_SCREENSAVER: return R.drawable.ic_screensaver;
             case QuickSettingsPrefs.TILE_INPUTS: return R.drawable.ic_input;
@@ -855,6 +877,8 @@ public final class QuickSettingsActivity extends Activity {
     }
 
     private static int tileLabelRes(String id) {
+        QuickToggle toggle = QuickToggle.find(id);
+        if (toggle != null) return toggle.label;
         switch (id) {
             case QuickSettingsPrefs.TILE_SCREENSAVER: return R.string.tile_screensaver;
             case QuickSettingsPrefs.TILE_INPUTS: return R.string.tile_inputs;
