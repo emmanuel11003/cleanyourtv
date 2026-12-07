@@ -1196,7 +1196,7 @@ public final class LauncherSettingsActivity extends Activity {
     }
 
     private void buildAboutScreen() {
-        addInfoRow("about_app", "Launcher", TvOsTheme.versionFull(this));
+        addInfoRow("about_app", "Launcher", TvOsTheme.versionFullWithProfile(this));
         addInfoRow("about_theme_style", "Theme Style", getString(R.string.about_theme_native_blue));
         String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
         String mdl = Build.MODEL != null ? Build.MODEL.trim() : "";

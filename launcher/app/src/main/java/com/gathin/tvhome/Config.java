@@ -314,6 +314,8 @@ final class Config {
     final boolean showNowPlayingQuickSettings;
     /** Mutually exclusive startup destination: "home", "live_tv", or "app" (empty when not explicitly set). */
     final String startupDestination;
+    /** Build-time resolution tier and decode/tile sizing specification (1080p vs 4K edition). */
+    final DisplayProfile.Spec displayProfile;
 
     private Config(List<String> dockApps, boolean fillDock, List<String> hiddenApps, List<String> libraryApps, List<String> libraryExcludedApps, String liveTvPackage,
                    String liveTvAction, String liveTvInputId, Map<String, String> launchActions, Map<String, String> appLabels,
@@ -331,7 +333,8 @@ final class Config {
                    Map<String, Set<String>> wallpaperMoods, boolean gamepadPassthrough, boolean consumeVolumeKeys, boolean volumePausesFilter, boolean volumeHoldRepeat, boolean homeIgnoreChannelKeys, boolean powerOnHome, boolean homeLongPressHome, boolean wifiStatusWarnings, List<String> topBarApps, boolean showGreeting, boolean headerWhite, boolean clockWallpaper, int clockWallpaperDim, boolean clockGlow, String glassStyle, boolean singleRow, boolean dockBandAll, boolean lunarDate, int lunarUtcOffset, boolean dateBelowClock, boolean vpnPill, String locale, boolean powerOnHomeAlways, boolean inputsConnectedOnly, boolean inputsCecStateOnly,
                    int openOnStartNetworkWait, boolean openOnStartOnWake, boolean iconOnlyVpn, String clockFormat, boolean backOpensClock, boolean glowSnap, float animationScale,
                    boolean settingsKeyClearTask, boolean reduceTransparency, String appearance, String homeSizePreset,
-                   boolean showNowPlayingHome, boolean showNowPlayingQuickSettings, String startupDestination) {
+                   boolean showNowPlayingHome, boolean showNowPlayingQuickSettings, String startupDestination,
+                   DisplayProfile.Spec displayProfile) {
         this.handleViewInputs = handleViewInputs;
         this.tileMenu = tileMenu;
         this.inputKeycodes = inputKeycodes;
@@ -459,6 +462,8 @@ final class Config {
         this.showNowPlayingHome = showNowPlayingHome;
         this.showNowPlayingQuickSettings = showNowPlayingQuickSettings;
         this.startupDestination = startupDestination != null ? startupDestination : "";
+        this.displayProfile = displayProfile != null ? displayProfile
+                : new DisplayProfile.Spec(DisplayProfile.PROFILE_1080P, 1920, 1080, 440, 248, 160, true);
     }
 
     /** A known glow_style, or radial (the default) for anything else. */
@@ -1034,6 +1039,15 @@ final class Config {
         Festival festival = json == null ? Festival.NONE : Festival.parse(festivalName(json),
                 string(json, "festival_until", ""), string(json, "greeting", ""), string(json, "accent_color", ""));
 
+        DisplayProfile.Spec displaySpec = new DisplayProfile.Spec(
+                res.getString(R.string.build_resolution_profile),
+                res.getInteger(R.integer.wallpaper_max_decode_width),
+                res.getInteger(R.integer.wallpaper_max_decode_height),
+                res.getInteger(R.integer.tile_max_width_px),
+                res.getInteger(R.integer.tile_max_height_px),
+                res.getInteger(R.integer.icon_max_side_px),
+                res.getBoolean(R.bool.tile_downscale_rgb565));
+
         return new Config(dock, fillDock, hidden, libraryApps, libraryExcludedApps, liveTv, liveTvAction, liveTvInputId, packageMap(launchActions), mergedLabels,
                 packageMap(appBanners), panelService, panelAction, panelExtra, coocaaSources, inputAction, inputSources, inputUriScheme, Math.max(1, columns),
                 Math.max(0, rowsBelow), animations, advancedEffects, shamsi, greetingName, moduleCards, reducedMotion, bootToLiveTv,
@@ -1049,7 +1063,7 @@ final class Config {
                 Math.max(0, Math.min(90, clockWallpaperDim)), clockGlow, glassStyle, singleRow && dockRow, dockBandAll, lunar, lunarOffset,
                 dateBelowClock, vpnPill, locale, powerOnHomeAlways, inputsConnectedOnly, inputsCecStateOnly,
                 Math.max(0, Math.min(600, openOnStartNetworkWait)), openOnStartOnWake, iconOnlyVpn, clockFormat, backOpensClock, glowSnap, animationScale,
-                settingsKeyClearTask, reduceTransparency, appearance, homeSizePreset, showNowPlayingHome, showNowPlayingQuickSettings, startupDest);
+                settingsKeyClearTask, reduceTransparency, appearance, homeSizePreset, showNowPlayingHome, showNowPlayingQuickSettings, startupDest, displaySpec);
     }
 
     /**

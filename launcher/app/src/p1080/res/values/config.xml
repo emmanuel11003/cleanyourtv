@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1080p Full HD edition defaults: optimized for low-RAM TVs and 1080p UI surfaces. -->
+<resources>
+    <string name="build_resolution_profile" translatable="false">1080p</string>
+    <bool name="wallpaper_true_color">false</bool>
+    <integer name="wallpaper_max_decode_width">1920</integer>
+    <integer name="wallpaper_max_decode_height">1080</integer>
+    <integer name="tile_max_width_px">440</integer>
+    <integer name="tile_max_height_px">248</integer>
+    <integer name="icon_max_side_px">160</integer>
+    <bool name="tile_downscale_rgb565">true</bool>
+    <integer name="columns">5</integer>
+</resources>

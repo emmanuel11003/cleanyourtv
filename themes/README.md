@@ -221,6 +221,13 @@ A new key needs one there in the same pull request.
 | `glow_snap` | bool | The ambient glow takes the next app's colour in one frame instead of dimming and fading back in. Each frame of the fade repaints the whole screen, so on a slow GPU (a Mali-G52 on a Xiaomi MiTV-MOEU0) it cut the late frames on Home from 60% to 27%. `false` by default |
 | `app_glow` | bool | The focus highlight glows in the focused app's colour on every tile, as `cinematic_home` does for the dock (`true` by default) |
 | `fade_rows` | bool | The rows fade out as they scroll up under the clock instead of being cut off at a hard line; the wallpaper or sky shows through. The grid then draws into a hardware layer (about 6 MB of graphics memory at 1080p) (`true` by default) |
+| `build_resolution_profile` | string, `config.xml` only | Identifies the compiled launcher edition (`"1080p"` in the `p1080` flavor, `"4K"` in `uhd4k`) shown in **Settings → About**. Overridden by Gradle product flavor resources; ignored if set in a theme |
+| `wallpaper_max_decode_width` | integer, `config.xml` only | Maximum horizontal decode cap in pixels for Home and screensaver wallpapers (`1920` in the `1080p` edition to cap RAM/VRAM on 1–2 GB TVs; `3840` in the `4K` edition) |
+| `wallpaper_max_decode_height` | integer, `config.xml` only | Maximum vertical decode cap in pixels for Home and screensaver wallpapers (`1080` in `1080p`; `2160` in `4K`) |
+| `tile_max_width_px` | integer, `config.xml` only | Physical tile banner width clamp in pixels when caching app banners (`440` in `1080p`; `880` in `4K` so 4K UI surfaces keep native banner crispness) |
+| `tile_max_height_px` | integer, `config.xml` only | Physical tile banner height clamp in pixels when caching app banners (`248` in `1080p`; `496` in `4K`) |
+| `icon_max_side_px` | integer, `config.xml` only | Maximum icon decode size in pixels when building icon cards (`160` in `1080p`; `320` in `4K`) |
+| `tile_downscale_rgb565` | bool, `config.xml` only | `true` (`1080p`) converts opaque tile banners down to 16-bit `RGB_565` to cut texture memory in half; `false` (`4K`) keeps full 32-bit `ARGB_8888` banner fidelity |
 
 ## Wallpapers
 

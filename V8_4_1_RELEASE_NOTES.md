@@ -1,12 +1,16 @@
 # CleanYourTV v8.4.1 — Quick Settings & Performance Release Notes
 
-**Release Name:** CleanYourTV v8.4.1  
+**Release Name:** CleanYourTV v8.4.1 (1080p & 4K Editions)  
 **Version:** `8.4.1` (`versionCode 86`)  
-**Package ID:** `com.gathin.tvhome` (in-place upgrade compatible with `v8.2` – `v8.4.0`)  
+**Package ID:** `com.gathin.tvhome` (both editions — in-place upgrade compatible with `v8.2` – `v8.4.0`)  
 **Minimum SDK:** Android 8.0 Oreo (`minSdk 26`), Target SDK `34`  
-**Release APK (`CleanYourTV-v8.4.1.apk`):** `742,993` bytes (`725.58 KiB`, under `800 KiB` target and `< 1,000,000 B` CI gate)  
-**Verified APK SHA-256:** `2090C166738D414BED2C5349E491D0FA065B7952EAFAC077468471D34AA0E499`  
 **Signing Certificate SHA-256:** `fe9ddd8525d00a2d8dee7381845bc761e8923b9b3cacf93d85153f320f00c6f0` *(preserved)*
+
+### Edition Artifacts (`assembleRelease` builds both automatically)
+| Edition | APK | Size | Verified SHA-256 | Tuning Highlights |
+| --- | --- | --- | --- | --- |
+| **1080p Full HD** | `CleanYourTV-v8.4.1-1080p.apk` | `800,337 B` (`781.58 KiB`) | `9767B55C93D2FDCE8C7EEA96623C62FF5E4A7D13D11ECA2DFC2CED67E1B382D5` | `1920x1080` default wallpaper, `RGB_565` RAM optimization, `1920x1080` wallpaper / `440x248` tile / `160px` icon bounds, `5` columns |
+| **4K Ultra HD** | `CleanYourTV-v8.4.1-4k.apk` | `890,449 B` (`869.58 KiB`) | `C64CC049F43098F2AC755922464322C132CFBDB87C4DA8FDF20AE6704319C3C0` | `3840x2160` default wallpaper, 32-bit `ARGB_8888` wallpapers & banners (`tile_downscale_rgb565=false`), `3840x2160` / `880x496` tile / `320px` icon bounds, `6` columns |
 
 ---
 
@@ -38,7 +42,8 @@
 ### 3. Performance, Batch I/O & Regression Coverage
 - Batched Quick Settings Wi-Fi, Bluetooth, and RAM badge queries into a single detached `LauncherExecutors.io()` job and main-thread post (`QuickSettingsActivity.refreshTileBadges`).
 - Eliminated duplicate tile drawable application during `QuickSettingsActivity.buildGridTile` for switch tiles, added `O(1)` lookup in `QuickToggle.find`, and fast-pathed empty saved order decoding via static `CANONICAL_ORDER`.
-- Expanded JVM unit test suites in [`QuickSettingsGridTest.java`](launcher/app/src/test/java/com/gathin/tvhome/QuickSettingsGridTest.java), [`VolumeKeysTest.java`](launcher/app/src/test/java/com/gathin/tvhome/VolumeKeysTest.java), and [`SecurityAndMigrationTest.java`](launcher/app/src/test/java/com/gathin/tvhome/SecurityAndMigrationTest.java) to **406** passing tests (`0` failures) plus **0** Android lint errors.
+- Expanded JVM unit test suites in [`DisplayProfileTest.java`](launcher/app/src/test/java/com/gathin/tvhome/DisplayProfileTest.java), [`QuickSettingsGridTest.java`](launcher/app/src/test/java/com/gathin/tvhome/QuickSettingsGridTest.java), [`VolumeKeysTest.java`](launcher/app/src/test/java/com/gathin/tvhome/VolumeKeysTest.java), and [`SecurityAndMigrationTest.java`](launcher/app/src/test/java/com/gathin/tvhome/SecurityAndMigrationTest.java) to **410** passing tests per flavor (`0` failures) plus **0** Android lint errors.
+- Added `p1080` (`1080p`) and `uhd4k` (`4K`) Gradle product flavors (`launcher/app/build.gradle`) with `DisplayProfile` decode/tile clamping, `ClockScene` + `WallpaperCache.finalizeGpuBitmap` 32-bit screensaver fidelity, and `1080p` / `4K` About & `DeviceHeroView` edition labels.
 
 ### 4. Long-Press Volume Repeat (`VolumeKeys.java`, `HomeKeyService.java`, `InputKeyService.java`, `Config.java`)
 - Added opt-in **Long-Press Volume Repeat** (`volume_hold_repeat`, off by default in `config.xml`, exposed in **System → Advanced → Device Compatibility** and backed up via `Config.ON_TV_CHOICE_KEYS`).

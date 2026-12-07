@@ -125,11 +125,14 @@ final class WallpaperCache {
         final Context appCtx = ctx.getApplicationContext();
         final int shade = cfg.clockWallpaperDim > 0 ? (cfg.clockWallpaperDim * 255 / 100) << 24 : 0;
         final DisplayMetrics dm = appCtx.getResources().getDisplayMetrics();
-        final int w = dm.widthPixels, h = dm.heightPixels;
+        final int[] target = WallpaperSize.targetBounds(dm.widthPixels, dm.heightPixels,
+                cfg.displayProfile.wallpaperMaxDecodeWidth, cfg.displayProfile.wallpaperMaxDecodeHeight);
+        final int w = target[0], h = target[1];
+        final Bitmap.Config wpCfg = cfg.wallpaperTrueColor ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
         LauncherExecutors.main().postDelayed(() -> LauncherExecutors.io().execute(() -> {
             File file = resolveScreensaverFile(appCtx, cfg);
             getOrDecode(SLOT_SCREENSAVER, appCtx, file, R.drawable.default_wallpaper,
-                    w, h, shade, Bitmap.Config.RGB_565);
+                    w, h, shade, wpCfg);
         }), 1200L);
     }
 
@@ -196,7 +199,9 @@ final class WallpaperCache {
         if (decoded == null) return null;
         if (shade != 0) {
             if (!decoded.isMutable()) {
-                Bitmap copy = decoded.copy(Bitmap.Config.RGB_565, true);
+                Bitmap.Config mutableCfg = decoded.getConfig() == Bitmap.Config.RGB_565
+                        ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
+                Bitmap copy = decoded.copy(mutableCfg, true);
                 if (copy != null) {
                     decoded.recycle();
                     decoded = copy;

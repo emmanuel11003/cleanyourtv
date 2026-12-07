@@ -441,6 +441,21 @@ final class TvOsTheme {
         return formatVersionFull(pi.versionName, code);
     }
 
+    /** Returns the normalized build resolution profile ("1080p" or "4K"). */
+    static String resolutionProfile(Context ctx) {
+        if (ctx == null) return DisplayProfile.PROFILE_1080P;
+        try {
+            return DisplayProfile.normalizeProfile(ctx.getResources().getString(R.string.build_resolution_profile));
+        } catch (Throwable ignored) {
+            return DisplayProfile.PROFILE_1080P;
+        }
+    }
+
+    /** Reads installed versionName, versionCode, and active edition profile ("1080p" or "4K"). */
+    static String versionFullWithProfile(Context ctx) {
+        return versionFull(ctx) + " \u00b7 " + resolutionProfile(ctx);
+    }
+
     private static PackageInfo readPackageInfo(Context ctx) {
         if (ctx == null) return null;
         try {

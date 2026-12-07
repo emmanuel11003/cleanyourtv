@@ -22,6 +22,16 @@ android {
         ]
     }
 
+    flavorDimensions 'resolution'
+    productFlavors {
+        p1080 {
+            dimension 'resolution'
+        }
+        uhd4k {
+            dimension 'resolution'
+        }
+    }
+
     // Version 6: nothing in the APK that the TV never reads. The dependency report only matters to Play Store
     // uploads, and BuildConfig / AIDL / RenderScript are not used by this launcher.
     dependenciesInfo {
@@ -83,96 +93,126 @@ android {
     }
 }
 
-// Version 6 final pass over the release APK (build-tools only, nothing added to the app):
+// Version 6 final pass over every release APK (1080p and 4K flavors; build-tools only, nothing added to the app):
 //  1. aapt2 optimize collapses resource entry names in resources.arsc (about 15 KB). Code reads
 //     resources through R ids; the only lookup by name is banner_* drawables (AppAdapter.bundledBanner),
 //     which stay named.
 //  2. zipalign, then sign with APK Signature Scheme v2 only: minSdk 26 never reads the v1 JAR signature.
-// Output: app/build/outputs/apk/release/tvhome-v<versionName>-release.apk
+// Outputs: app/build/outputs/apk/release/CleanYourTV-v<versionName>-1080p.apk
+//          app/build/outputs/apk/release/CleanYourTV-v<versionName>-4k.apk
 def v6BuildTools = "${android.sdkDirectory}/build-tools/${android.buildToolsVersion}"
 def v6Exe = { String name -> org.gradle.internal.os.OperatingSystem.current().isWindows() ? (name == 'apksigner' ? "${name}.bat" : "${name}.exe") : name }
-tasks.register('optimizeReleaseApk') {
-    def apkDir = layout.buildDirectory.dir('outputs/apk/release')
-    def work = layout.buildDirectory.dir('v6opt')
+
+def optimizeFlavorReleaseApk = { File src, File flavorOutDir, File workDir, String editionSlug, boolean writeCompatAliases ->
+    def bt = v6BuildTools
+    workDir.mkdirs()
+    flavorOutDir.mkdirs()
+    def sharedReleaseDir = layout.buildDirectory.dir('outputs/apk/release').get().asFile
+    sharedReleaseDir.mkdirs()
     def resDir = file('src/main/res')
-    inputs.file(apkDir.map { it.file('app-release.apk') })
-    outputs.file(apkDir.map { it.file("tvhome-v${android.defaultConfig.versionName}-release.apk") })
-    doLast {
-        def bt = v6BuildTools
-        def w = work.get().asFile
-        w.mkdirs()
-        def src = apkDir.get().file('app-release.apk').asFile
-        def keep = new File(w, 'keep-names.cfg')
-        def names = new TreeSet<String>()
-        resDir.eachDirMatch(~/drawable.*/) { d -> d.eachFileMatch(~/banner_.*/) { f -> names << f.name.replaceFirst(/\..*$/, '') } }
-        keep.text = names.collect { "drawable/${it}#no_collapse" }.join('\n') + '\n'
-        def opt = new File(w, 'optimized.apk')
-        def aligned = new File(w, 'aligned.apk')
-        def out = outputs.files.singleFile
-        def run = { List<String> cmd ->
-            def p = cmd.execute()
-            def err = new StringBuffer(), std = new StringBuffer()
-            p.consumeProcessOutput(std, err)
-            if (p.waitFor() != 0) throw new GradleException("${cmd[0]} failed:\n${std}${err}")
-        }
-        // Build metadata the TV never reads (VCS info, AGP version); AGP adds it after packaging, so excludes miss it.
-        // About 450 B with zip headers, and the v2 signing block pads to a 4 KB boundary, so a few bytes can cost 4 KB.
-        // Removed from a copy before aapt2, which then rewrites the whole zip with plain headers (zipfs adds
-        // timestamp extras to every central-directory entry, about 3 KB).
-        def trimmed = new File(w, 'trimmed.apk')
-        java.nio.file.Files.copy(src.toPath(), trimmed.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-        def zfs = java.nio.file.FileSystems.newFileSystem(trimmed.toPath(), (ClassLoader) null)
-        try {
-            ['META-INF/version-control-info.textproto', 'META-INF/com/android/build/gradle/app-metadata.properties'].each { n ->
-                java.nio.file.Files.deleteIfExists(zfs.getPath(n))
-            }
-        } finally { zfs.close() }
-        // --deduplicate-entry-values: with names collapsed, resources whose value is identical (same colour, same
-        // bool, same translated string) share one stored entry; lookups by id are unchanged (about 6 KB).
-        run(["${bt}/${v6Exe('aapt2')}", 'optimize', '--collapse-resource-names', '--deduplicate-entry-values',
-             '--resources-config-path', keep.absolutePath, '-o', opt.absolutePath, trimmed.absolutePath])
-        // -z: recompress every deflated entry with Zopfli. Standard deflate, so any unzip reads it; just packed
-        // tighter (about 16 KB, mostly classes.dex). resources.arsc stays stored and aligned.
-        run(["${bt}/${v6Exe('zipalign')}", '-f', '-p', '-z', '4', opt.absolutePath, aligned.absolutePath])
-        def sc = android.signingConfigs.findByName('releaseSigning') ?: android.signingConfigs.debug
-        if (sc.storeFile == null || !sc.storeFile.isFile()) {
-            throw new GradleException("Signing keystore not found: ${sc.storeFile}")
-        }
-        run(["${bt}/${v6Exe('apksigner')}", 'sign', '--v1-signing-enabled', 'false', '--v2-signing-enabled', 'true',
-             '--v3-signing-enabled', 'false', '--ks', sc.storeFile.absolutePath, '--ks-pass', "pass:${sc.storePassword}",
-             '--key-pass', "pass:${sc.keyPassword}", '--ks-key-alias', sc.keyAlias, '--out', out.absolutePath, aligned.absolutePath])
-        def verifyProc = ["${bt}/${v6Exe('apksigner')}", 'verify', '--print-certs', out.absolutePath].execute()
-        def vStd = new StringBuffer(), vErr = new StringBuffer()
-        verifyProc.consumeProcessOutput(vStd, vErr)
-        if (verifyProc.waitFor() != 0) throw new GradleException("apksigner verify failed:\n${vStd}${vErr}")
-        def expectedShaProp = providers.gradleProperty('expectedCertSha256')
-        def hasCustomRelease = android.signingConfigs.findByName('releaseSigning') != null
-        if (expectedShaProp.isPresent() || hasCustomRelease) {
-            def expectedSha = expectedShaProp
-                    .getOrElse('fe9ddd8525d00a2d8dee7381845bc761e8923b9b3cacf93d85153f320f00c6f0')
-                    .toLowerCase(Locale.ROOT)
-            def allowRotation = providers.gradleProperty('allowSigningKeyRotation').getOrElse('false') == 'true'
-            def shaMatch = (vStd.toString().toLowerCase(Locale.ROOT) =~ /sha-256 digest:\s*([0-9a-f]{64})/)
-            if (!shaMatch.find()) throw new GradleException("Could not parse APK SHA-256 certificate digest:\n${vStd}")
-            def actualSha = shaMatch.group(1)
-            if (!allowRotation && actualSha != expectedSha) {
-                throw new GradleException("Signing certificate mismatch! Expected ${expectedSha}, got ${actualSha}. Pass -PallowSigningKeyRotation=true to rotate intentionally.")
-            }
-        }
-        def releaseApkOut = new File(apkDir.get().asFile, "CleanYourTV-v${android.defaultConfig.versionName}.apk")
-        java.nio.file.Files.copy(out.toPath(), releaseApkOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-        def namedOut = new File(apkDir.get().asFile, "CleanYourTV-v${android.defaultConfig.versionName}-NativeBlue.apk")
-        java.nio.file.Files.copy(out.toPath(), namedOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-        def stableOut = new File(apkDir.get().asFile, "tvhome-release-optimized.apk")
-        java.nio.file.Files.copy(out.toPath(), stableOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-        logger.lifecycle("CleanYourTV v${android.defaultConfig.versionName}: ${out} (${out.length()} bytes, gate 1000000)")
-        logger.lifecycle("CleanYourTV Release APK: ${releaseApkOut} (${releaseApkOut.length()} bytes)")
-        if (out.length() > 1000000) throw new GradleException("APK size gate exceeded: ${out.length()} > 1000000 bytes")
+    def keep = new File(workDir, 'keep-names.cfg')
+    def names = new TreeSet<String>()
+    resDir.eachDirMatch(~/drawable.*/) { d -> d.eachFileMatch(~/banner_.*/) { f -> names << f.name.replaceFirst(/\..*$/, '') } }
+    keep.text = names.collect { "drawable/${it}#no_collapse" }.join('\n') + '\n'
+    def opt = new File(workDir, 'optimized.apk')
+    def aligned = new File(workDir, 'aligned.apk')
+    def out = new File(flavorOutDir, "tvhome-v${android.defaultConfig.versionName}-${editionSlug}-release.apk")
+    def run = { List<String> cmd ->
+        def p = cmd.execute()
+        def err = new StringBuffer(), std = new StringBuffer()
+        p.consumeProcessOutput(std, err)
+        if (p.waitFor() != 0) throw new GradleException("${cmd[0]} failed:\n${std}${err}")
     }
+    def trimmed = new File(workDir, 'trimmed.apk')
+    java.nio.file.Files.copy(src.toPath(), trimmed.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    def zfs = java.nio.file.FileSystems.newFileSystem(trimmed.toPath(), (ClassLoader) null)
+    try {
+        ['META-INF/version-control-info.textproto', 'META-INF/com/android/build/gradle/app-metadata.properties'].each { n ->
+            java.nio.file.Files.deleteIfExists(zfs.getPath(n))
+        }
+    } finally { zfs.close() }
+    run(["${bt}/${v6Exe('aapt2')}", 'optimize', '--collapse-resource-names', '--deduplicate-entry-values',
+         '--resources-config-path', keep.absolutePath, '-o', opt.absolutePath, trimmed.absolutePath])
+    run(["${bt}/${v6Exe('zipalign')}", '-f', '-p', '-z', '4', opt.absolutePath, aligned.absolutePath])
+    def sc = android.signingConfigs.findByName('releaseSigning') ?: android.signingConfigs.debug
+    if (sc.storeFile == null || !sc.storeFile.isFile()) {
+        throw new GradleException("Signing keystore not found: ${sc.storeFile}")
+    }
+    run(["${bt}/${v6Exe('apksigner')}", 'sign', '--v1-signing-enabled', 'false', '--v2-signing-enabled', 'true',
+         '--v3-signing-enabled', 'false', '--ks', sc.storeFile.absolutePath, '--ks-pass', "pass:${sc.storePassword}",
+         '--key-pass', "pass:${sc.keyPassword}", '--ks-key-alias', sc.keyAlias, '--out', out.absolutePath, aligned.absolutePath])
+    def verifyProc = ["${bt}/${v6Exe('apksigner')}", 'verify', '--print-certs', out.absolutePath].execute()
+    def vStd = new StringBuffer(), vErr = new StringBuffer()
+    verifyProc.consumeProcessOutput(vStd, vErr)
+    if (verifyProc.waitFor() != 0) throw new GradleException("apksigner verify failed:\n${vStd}${vErr}")
+    def expectedShaProp = providers.gradleProperty('expectedCertSha256')
+    def hasCustomRelease = android.signingConfigs.findByName('releaseSigning') != null
+    if (expectedShaProp.isPresent() || hasCustomRelease) {
+        def expectedSha = expectedShaProp
+                .getOrElse('fe9ddd8525d00a2d8dee7381845bc761e8923b9b3cacf93d85153f320f00c6f0')
+                .toLowerCase(Locale.ROOT)
+        def allowRotation = providers.gradleProperty('allowSigningKeyRotation').getOrElse('false') == 'true'
+        def shaMatch = (vStd.toString().toLowerCase(Locale.ROOT) =~ /sha-256 digest:\s*([0-9a-f]{64})/)
+        if (!shaMatch.find()) throw new GradleException("Could not parse APK SHA-256 certificate digest:\n${vStd}")
+        def actualSha = shaMatch.group(1)
+        if (!allowRotation && actualSha != expectedSha) {
+            throw new GradleException("Signing certificate mismatch! Expected ${expectedSha}, got ${actualSha}. Pass -PallowSigningKeyRotation=true to rotate intentionally.")
+        }
+    }
+    def editionOut = new File(sharedReleaseDir, "CleanYourTV-v${android.defaultConfig.versionName}-${editionSlug}.apk")
+    java.nio.file.Files.copy(out.toPath(), editionOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    if (writeCompatAliases) {
+        [
+            "CleanYourTV-v${android.defaultConfig.versionName}.apk",
+            "CleanYourTV-v${android.defaultConfig.versionName}-NativeBlue.apk",
+            'tvhome-release-optimized.apk',
+            'app-release.apk'
+        ].each { name ->
+            java.nio.file.Files.copy(out.toPath(), new File(sharedReleaseDir, name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+    logger.lifecycle("CleanYourTV v${android.defaultConfig.versionName} (${editionSlug}): ${editionOut} (${out.length()} bytes, gate 1000000)")
+    if (out.length() > 1000000) throw new GradleException("APK size gate exceeded for ${editionSlug}: ${out.length()} > 1000000 bytes")
+}
+
+def releaseOptTasks = []
+android.applicationVariants.configureEach { variant ->
+    if (variant.buildType.name != 'release') return
+    def cap = variant.name.capitalize()
+    def flavor = variant.flavorName ?: 'p1080'
+    def editionSlug = flavor == 'uhd4k' ? '4k' : '1080p'
+    def isDefaultCompat = flavor == 'p1080'
+    def apkDir = layout.buildDirectory.dir("outputs/apk/${flavor}/release")
+    def workDir = layout.buildDirectory.dir("v6opt/${flavor}")
+    def optTask = tasks.register("optimize${cap}Apk") {
+        dependsOn variant.packageApplicationProvider
+        inputs.file(apkDir.map { it.file("app-${flavor}-release.apk") })
+        outputs.file(apkDir.map { it.file("tvhome-v${android.defaultConfig.versionName}-${editionSlug}-release.apk") })
+        outputs.file(layout.buildDirectory.dir('outputs/apk/release').map { it.file("CleanYourTV-v${android.defaultConfig.versionName}-${editionSlug}.apk") })
+        doLast {
+            def src = apkDir.get().file("app-${flavor}-release.apk").asFile
+            optimizeFlavorReleaseApk(src, apkDir.get().asFile, workDir.get().asFile, editionSlug, isDefaultCompat)
+        }
+    }
+    releaseOptTasks << optTask
+    variant.assembleProvider.configure { finalizedBy optTask }
+}
+
+tasks.register('optimizeReleaseApk') {
+    dependsOn releaseOptTasks
 }
 afterEvaluate {
     tasks.named('assembleRelease') { finalizedBy 'optimizeReleaseApk' }
-    tasks.named('optimizeReleaseApk') { dependsOn 'packageRelease' }
+    if (tasks.findByName('testReleaseUnitTest') == null) {
+        tasks.register('testReleaseUnitTest') {
+            dependsOn 'testP1080ReleaseUnitTest', 'testUhd4kReleaseUnitTest'
+        }
+    }
+    if (tasks.findByName('lintRelease') == null) {
+        tasks.register('lintRelease') {
+            dependsOn 'lintP1080Release', 'lintUhd4kRelease'
+        }
+    }
 }
 
 dependencies {

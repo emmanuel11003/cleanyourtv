@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4K Ultra HD edition defaults: 32-bit true color wallpapers/banners, higher art caps, 6-column density. -->
+<resources>
+    <string name="build_resolution_profile" translatable="false">4K</string>
+    <bool name="wallpaper_true_color">true</bool>
+    <integer name="wallpaper_max_decode_width">3840</integer>
+    <integer name="wallpaper_max_decode_height">2160</integer>
+    <integer name="tile_max_width_px">880</integer>
+    <integer name="tile_max_height_px">496</integer>
+    <integer name="icon_max_side_px">320</integer>
+    <bool name="tile_downscale_rgb565">false</bool>
+    <integer name="columns">6</integer>
+</resources>

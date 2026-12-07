@@ -14,6 +14,14 @@ final class WallpaperSize {
         return width > 0 && height > 0 && (long) width * height <= MAX_PIXELS;
     }
 
+    /** Clamps screen decode target to the edition's max decode dimensions (1080p vs 4K). */
+    static int[] targetBounds(int screenW, int screenH, int maxW, int maxH) {
+        int capW = maxW > 0 ? maxW : 1920;
+        int capH = maxH > 0 ? maxH : 1080;
+        if (screenW <= 0 || screenH <= 0) return new int[]{capW, capH};
+        return new int[]{Math.min(screenW, capW), Math.min(screenH, capH)};
+    }
+
     /** The largest power-of-two sample size that still covers the screen in both directions. */
     static int sampleSize(int width, int height, int screenW, int screenH) {
         int sample = 1;

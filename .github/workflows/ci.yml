@@ -71,3 +71,13 @@ jobs:
           size=$(stat -c %s launcher/app/build/outputs/apk/release/tvhome-release-optimized.apk)
           echo "release APK: $((size / 1024)) KB ($size bytes)"
           test "$size" -lt 1000000 || { echo "APK is over 976 KB (1,000,000 B); keep it small"; exit 1; }
+      - name: Both 1080p and 4K edition APKs stay under 1 MB
+        run: |
+          shopt -s nullglob
+          editions=(launcher/app/build/outputs/apk/release/CleanYourTV-v*-1080p.apk launcher/app/build/outputs/apk/release/CleanYourTV-v*-4k.apk)
+          test "${#editions[@]}" -eq 2 || { echo "Expected both 1080p and 4K release APKs, found ${#editions[@]}"; exit 1; }
+          for apk in "${editions[@]}"; do
+            b=$(stat -c %s "$apk")
+            echo "$apk: $((b / 1024)) KB ($b bytes)"
+            test "$b" -lt 1000000 || { echo "$apk is over 976 KB (1,000,000 B)"; exit 1; }
+          done

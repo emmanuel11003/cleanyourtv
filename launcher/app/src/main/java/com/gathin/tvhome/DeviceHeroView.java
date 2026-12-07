@@ -43,7 +43,7 @@ public final class DeviceHeroView extends View {
             if (vName == null || vName.isEmpty()) vName = "8.4.1";
         } catch (Exception ignored) {
         }
-        versionSubtitle = "v" + vName + " \u00b7 Native Blue";
+        versionSubtitle = "v" + vName + " \u00b7 " + TvOsTheme.resolutionProfile(context) + " \u00b7 Native Blue";
         rimPaint.setStyle(Paint.Style.STROKE);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(0xFF9095A1);

@@ -328,6 +328,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final Map<String, String> appLabels, appBanners;
     /** Every app tile is its icon on a card tinted from that icon, never its banner (config.xml, uniform_tiles). */
     private final boolean uniformTiles;
+    private final int tileMaxWidthPx;
+    private final int tileMaxHeightPx;
+    private final int iconMaxSidePx;
+    private final boolean tileDownscaleRgb565;
     /** Packages drawn from their icon and name even when they have a banner (config.xml icon_tiles). */
     private final Set<String> iconTiles;
     final float density;
@@ -372,6 +376,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         this.appLabels = cfg.appLabels;
         this.appBanners = cfg.appBanners;
         this.uniformTiles = cfg.uniformTiles;
+        this.tileMaxWidthPx = cfg.displayProfile.tileMaxWidthPx;
+        this.tileMaxHeightPx = cfg.displayProfile.tileMaxHeightPx;
+        this.iconMaxSidePx = cfg.displayProfile.iconMaxSidePx;
+        this.tileDownscaleRgb565 = cfg.displayProfile.tileDownscaleRgb565;
         // Tiles keep their identity across reload(), so a focused tile stays on its app instead of
         // its view being rebound to whatever app now sits in that slot.
         setHasStableIds(true);
@@ -408,8 +416,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                         : loadBanner(pm, ri);
             }
             Drawable icon = banner == null ? ri.loadIcon(pm) : null;
-            banner = optimizeDrawable(ctx, banner, targetTileW, targetTileH);
-            icon = optimizeDrawable(ctx, icon, targetIconSide, targetIconSide);
+            banner = optimizeDrawable(ctx, banner, targetTileW, targetTileH, tileDownscaleRgb565);
+            icon = optimizeDrawable(ctx, icon, targetIconSide, targetIconSide, tileDownscaleRgb565);
             Bitmap bBmp = bitmapOf(banner);
             Bitmap iBmp = bitmapOf(icon);
             if (artKey != null && (bBmp != null || iBmp != null)) {
@@ -449,9 +457,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         Set<String> seen = new HashSet<>();
         final float density = ctx.getResources().getDisplayMetrics().density;
         final int windowInnerW = Math.max(1, ctx.getResources().getDisplayMetrics().widthPixels - Math.round(96f * density));
-        final int targetTileW = Math.max(160, Math.min(440, tileWidthPx(windowInnerW, Math.max(1, dockSize), density)));
-        final int targetTileH = Math.max(90, Math.min(248, tileHeightPx(targetTileW)));
-        final int targetIconSide = Math.max(96, Math.min(160, Math.round(64f * density)));
+        final int targetTileW = DisplayProfile.clampTileWidth(tileWidthPx(windowInnerW, Math.max(1, dockSize), density), tileMaxWidthPx);
+        final int targetTileH = DisplayProfile.clampTileHeight(tileHeightPx(targetTileW), tileMaxHeightPx);
+        final int targetIconSide = DisplayProfile.clampIconSide(density, iconMaxSidePx);
         lastTargetTileW = targetTileW;
         lastTargetTileH = targetTileH;
         lastTargetIconSide = targetIconSide;
@@ -716,6 +724,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
      * preserves 100% visual sharpness and eliminates GPU moiré/aliasing.
      */
     static Drawable optimizeDrawable(Context ctx, Drawable live, int maxW, int maxH) {
+        return optimizeDrawable(ctx, live, maxW, maxH, true);
+    }
+
+    static Drawable optimizeDrawable(Context ctx, Drawable live, int maxW, int maxH, boolean allowRgb565) {
         if (live == null) return null;
         int w = live.getIntrinsicWidth();
         int h = live.getIntrinsicHeight();
@@ -726,7 +738,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             if (src != null && !src.isRecycled()) {
                 int sw = src.getWidth(), sh = src.getHeight();
                 if (sw <= maxW && sh <= maxH) {
-                    if (src.getConfig() == Bitmap.Config.RGB_565) return live;
+                    if (!allowRgb565 || src.getConfig() == Bitmap.Config.RGB_565) return live;
                     if (src.getConfig() == Bitmap.Config.ARGB_8888 && (opaqueHint || isOpaqueBitmap(src))) {
                         try {
                             Bitmap rgb565 = src.copy(Bitmap.Config.RGB_565, false);
@@ -741,12 +753,12 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                     }
                     return live;
                 }
-                if (!opaqueHint && src.getConfig() != Bitmap.Config.HARDWARE && isOpaqueBitmap(src)) {
+                if (allowRgb565 && !opaqueHint && src.getConfig() != Bitmap.Config.HARDWARE && isOpaqueBitmap(src)) {
                     opaqueHint = true;
                 }
             }
         }
-        if (w <= maxW && h <= maxH && opaqueHint) {
+        if (w <= maxW && h <= maxH && (opaqueHint || !allowRgb565)) {
             return live;
         }
         float ratio = (w <= maxW && h <= maxH) ? 1f : Math.min((float) maxW / w, (float) maxH / h);
@@ -754,13 +766,13 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         int targetH = Math.max(1, Math.round(h * ratio));
         try {
             Bitmap bmp = Bitmap.createBitmap(targetW, targetH,
-                    opaqueHint ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888);
+                    (allowRgb565 && opaqueHint) ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bmp);
             Rect saved = new Rect(live.getBounds());
             live.setBounds(0, 0, targetW, targetH);
             live.draw(canvas);
             live.setBounds(saved);
-            if (!opaqueHint && isOpaqueBitmap(bmp)) {
+            if (allowRgb565 && !opaqueHint && isOpaqueBitmap(bmp)) {
                 Bitmap rgb565 = bmp.copy(Bitmap.Config.RGB_565, false);
                 if (rgb565 != null) {
                     bmp.recycle();

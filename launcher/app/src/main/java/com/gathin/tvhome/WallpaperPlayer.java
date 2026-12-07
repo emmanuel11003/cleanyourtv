@@ -84,8 +84,10 @@ final class WallpaperPlayer {
                     .remove("image").remove("changed").apply();
         }
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
-        width = metrics.widthPixels;
-        height = metrics.heightPixels;
+        int[] target = WallpaperSize.targetBounds(metrics.widthPixels, metrics.heightPixels,
+                config.displayProfile.wallpaperMaxDecodeWidth, config.displayProfile.wallpaperMaxDecodeHeight);
+        width = target[0];
+        height = target[1];
         image = new ImageView(context);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);

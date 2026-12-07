@@ -94,6 +94,9 @@ final class ClockScene {
     private File wallpaperFile;
     private int wallpaperShade;
     private Resources wallpaperRes;
+    private Bitmap.Config wallpaperConfig = Bitmap.Config.RGB_565;
+    private int wallpaperMaxW = 1920;
+    private int wallpaperMaxH = 1080;
     /** One number per decode request: a result whose number is no longer the current one is dropped. Main thread only. */
     private int wallpaperGeneration;
     /** clock_wallpaper with a collection: the pictures, how long each lasts, and how the next one is picked. */
@@ -213,6 +216,9 @@ final class ClockScene {
         }
         wallpaperShade = cfg.clockWallpaperDim > 0 ? (cfg.clockWallpaperDim * 255 / 100) << 24 : 0;
         wallpaperRes = appCtx.getResources();
+        wallpaperConfig = cfg.wallpaperTrueColor ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
+        wallpaperMaxW = cfg.displayProfile.wallpaperMaxDecodeWidth;
+        wallpaperMaxH = cfg.displayProfile.wallpaperMaxDecodeHeight;
         File resolved = WallpaperCache.resolveScreensaverFile(appCtx, cfg);
         wallpaperFile = resolved;
         if (resolved != null && !cfg.wallpapers.isEmpty()) {
@@ -229,9 +235,10 @@ final class ClockScene {
         // Attach the cached (or synchronously decoded) dimmed GPU wallpaper right now before Frame 1 draws:
         // zero black flash, zero glow flash, zero async pop-in delay.
         DisplayMetrics dm = wallpaperRes.getDisplayMetrics();
+        int[] target = WallpaperSize.targetBounds(dm.widthPixels, dm.heightPixels, wallpaperMaxW, wallpaperMaxH);
         Bitmap bmp = WallpaperCache.getOrDecode(WallpaperCache.SLOT_SCREENSAVER, appCtx, resolved,
-                R.drawable.default_wallpaper, dm.widthPixels, dm.heightPixels,
-                wallpaperShade, Bitmap.Config.RGB_565);
+                R.drawable.default_wallpaper, target[0], target[1],
+                wallpaperShade, wallpaperConfig);
         if (bmp != null) {
             wallpaperShown = true;
             ambient.setBackground(null);
@@ -247,10 +254,12 @@ final class ClockScene {
         Resources res = wallpaperRes;
         if (file == null || res == null) return;
         DisplayMetrics dm = res.getDisplayMetrics();
-        int w = dm.widthPixels, h = dm.heightPixels;
+        int[] target = WallpaperSize.targetBounds(dm.widthPixels, dm.heightPixels, wallpaperMaxW, wallpaperMaxH);
+        final int w = target[0], h = target[1];
+        final Bitmap.Config wpCfg = wallpaperConfig;
         int generation = ++wallpaperGeneration;
         LauncherExecutors.io().execute(() -> {
-            Bitmap bmp = decode(file, w, h, shade);
+            Bitmap bmp = WallpaperCache.decodeFile(file, w, h, shade, wpCfg);
             if (bmp == null) return;
             handler.post(() -> {
                 if (generation != wallpaperGeneration || wallpaperShown) {
@@ -265,42 +274,6 @@ final class ClockScene {
                 ambient.setImageDrawable(new BitmapDrawable(res, bmp));
             });
         });
-    }
-
-    /** WallpaperPlayer's decode: sampled, shaded, and uploaded to GPU memory off-thread. */
-    private static Bitmap decode(File file, int screenW, int screenH, int shade) {
-        try {
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inJustDecodeBounds = true;
-            BitmapFactory.decodeFile(file.getPath(), options);
-            int width = options.outWidth, height = options.outHeight;
-            if (width <= 0 || height <= 0) return null;
-            int sample = WallpaperSize.sampleSize(width, height, screenW, screenH);
-            if (!WallpaperSize.accepted(width / sample, height / sample)) return null;
-            options.inJustDecodeBounds = false;
-            options.inSampleSize = sample;
-            int[] scale = WallpaperSize.coverScale(width / sample, height / sample, screenW, screenH);
-            if (scale != null) {
-                options.inScaled = true;
-                options.inDensity = scale[0];
-                options.inTargetDensity = scale[1];
-            }
-            options.inPreferredConfig = Bitmap.Config.RGB_565;
-            options.inMutable = shade != 0;
-            // sRGB at decode time, as WallpaperPlayer: a colour-profiled photo would be converted every frame.
-            options.inPreferredColorSpace = android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB);
-            Bitmap decoded = BitmapFactory.decodeFile(file.getPath(), options);
-            if (decoded == null) return null;
-            if (shade != 0) new Canvas(decoded).drawColor(shade);
-            Bitmap gpu = decoded.copy(Bitmap.Config.HARDWARE, false);
-            if (gpu != null) {
-                decoded.recycle();
-                return gpu;
-            }
-            return decoded;
-        } catch (Exception | OutOfMemoryError failure) {
-            return null;
-        }
     }
 
     /** Step to the next picture once its turn is up; the tick already runs every minute. */
