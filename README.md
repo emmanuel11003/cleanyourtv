@@ -4,7 +4,7 @@ This is Emmanuel J Joseph’s fork of [Gathin’s CleanYourTV](https://github.co
 
 This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Android manifest](launcher/app/src/main/AndroidManifest.xml) declares the `INTERNET` permission solely for the on-demand [wallpaper transfer service](launcher/app/src/main/java/com/gathin/tvhome/WallpaperSyncService.java), gated behind manual server start, a 6-digit pairing PIN, session tokens, LAN-only client filtering, CSRF/Host guards, and a 5-minute idle timeout.
 
-> **Latest Release (`v8.4.1`, `versionCode 86`):** [CleanYourTV-v8.4.1.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.4.1/CleanYourTV-v8.4.1.apk) (`742,993` bytes · SHA-256 `FCAF9C8A726CFF05B05D548444B119E75EC474BD28486273958332D2B97B855C` · [v8.4.1 Release Notes](V8_4_1_RELEASE_NOTES.md) · [v8.4.1 Performance Report](PERF_REPORT_V8_4_1.md) · [Changelog](CHANGELOG.md))  
+> **Latest Release (`v8.4.1`, `versionCode 86`):** [CleanYourTV-v8.4.1.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.4.1/CleanYourTV-v8.4.1.apk) (`742,993` bytes · SHA-256 `2090C166738D414BED2C5349E491D0FA065B7952EAFAC077468471D34AA0E499` · [v8.4.1 Release Notes](V8_4_1_RELEASE_NOTES.md) · [v8.4.1 Performance Report](PERF_REPORT_V8_4_1.md) · [Changelog](CHANGELOG.md))  
 > **Previous:** [v8.4.0 Release Notes](V8_4_0_RELEASE_NOTES.md) · [tvhome-v8.3.1-release.apk](https://github.com/emmanuel11003/cleanyourtv/releases/download/v8.3.1/tvhome-v8.3.1-release.apk) (`730,873` bytes · [Release Notes](V8_3_1_RELEASE_NOTES.md)) · [v8.3 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.3) · [v8.2 Release](https://github.com/emmanuel11003/cleanyourtv/releases/tag/v8.2)
 
 ## What changes on the Haier remote
@@ -68,7 +68,7 @@ This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Androi
 - **Hardware-Verified Performance on Haier `mt5896` (Android 14, `v8.4.1`)**:
   - **Quick Settings & Post-Nav Memory:** **`115 ms`** Quick Settings warm median (`97–136 ms`), **`39,668 KB` (`38.74 MiB`)** Post-Navigation PSS (`-3.43%` vs `v8.4.0`), **`43,289 KB` (`42.27 MiB`)** Idle PSS (`-1.39%`).
   - **UI & Frame Rendering:** **`1.39%`** D-pad stress jank (`1 / 72` frames, **`0`** Missed Vsync, **`0`** Slow UI Thread, **`0`** Slow Bitmap Uploads), **`13 / 14 / 15 ms`** GPU 50th/90th/95th percentiles, **`+0%`** settled idle CPU (`0% u + 0% k`).
-  - **APK Footprint & Stability:** **`742,993 B` (`725.58 KiB`)** (`SHA-256: FCAF9C8A726CFF05B05D548444B119E75EC474BD28486273958332D2B97B855C`), **`406`** JVM unit tests (`0` failures), **`0`** lint errors, and **`0`** crashes/ANRs. Full metrics in [PERF_REPORT_V8_4_1.md](PERF_REPORT_V8_4_1.md).
+  - **APK Footprint & Stability:** **`742,993 B` (`725.58 KiB`)** (`SHA-256: 2090C166738D414BED2C5349E491D0FA065B7952EAFAC077468471D34AA0E499`), **`406`** JVM unit tests (`0` failures), **`0`** lint errors, and **`0`** crashes/ANRs. Full metrics in [PERF_REPORT_V8_4_1.md](PERF_REPORT_V8_4_1.md).
 
 The [launcher build configuration](launcher/app/build.gradle) identifies the current source version (`8.3.1`, `versionCode 84`). See [V8_3_1_RELEASE_NOTES.md](V8_3_1_RELEASE_NOTES.md), [CHANGELOG.md](CHANGELOG.md), and [V8_3_RELEASE_NOTES.md](V8_3_RELEASE_NOTES.md) for full release history.
 

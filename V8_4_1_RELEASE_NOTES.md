@@ -5,7 +5,7 @@
 **Package ID:** `com.gathin.tvhome` (in-place upgrade compatible with `v8.2` – `v8.4.0`)  
 **Minimum SDK:** Android 8.0 Oreo (`minSdk 26`), Target SDK `34`  
 **Release APK (`CleanYourTV-v8.4.1.apk`):** `742,993` bytes (`725.58 KiB`, under `800 KiB` target and `< 1,000,000 B` CI gate)  
-**Verified APK SHA-256:** `FCAF9C8A726CFF05B05D548444B119E75EC474BD28486273958332D2B97B855C`  
+**Verified APK SHA-256:** `2090C166738D414BED2C5349E491D0FA065B7952EAFAC077468471D34AA0E499`  
 **Signing Certificate SHA-256:** `fe9ddd8525d00a2d8dee7381845bc761e8923b9b3cacf93d85153f320f00c6f0` *(preserved)*
 
 ---
