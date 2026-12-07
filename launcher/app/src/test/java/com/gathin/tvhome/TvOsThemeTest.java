@@ -153,4 +153,11 @@ public class TvOsThemeTest {
         assertEquals(20, matches);
         assertTrue("Spotlight 300-item scan took " + elapsedMs + " ms", elapsedMs < 25L);
     }
+
+    @Test
+    public void glassDrawableScalesColorAlphaPreservingBaseTranslucency() {
+        assertEquals(0x40, AdaptiveGlassDrawable.scaleAlpha(0x40FFFFFF, 255));
+        assertEquals(0x20, AdaptiveGlassDrawable.scaleAlpha(0x40FFFFFF, 128));
+        assertEquals(0, AdaptiveGlassDrawable.scaleAlpha(0x40FFFFFF, 0));
+    }
 }

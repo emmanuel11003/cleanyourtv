@@ -103,8 +103,22 @@ final class AdaptiveGlassDrawable extends Drawable {
             rim.setStrokeWidth(density);
             rim.setColor(palette.pillBorder);
         }
-        fill.setAlpha(currentAlpha);
-        rim.setAlpha(currentAlpha);
+        applyEffectiveAlpha();
+    }
+
+    static int scaleAlpha(int argb, int drawableAlpha) {
+        int a = Math.max(0, Math.min(255, drawableAlpha));
+        return (((argb >>> 24) & 0xFF) * a) / 255;
+    }
+
+    private void applyEffectiveAlpha() {
+        if (focused) {
+            fill.setAlpha(scaleAlpha(palette.pillFocusFill, currentAlpha));
+            rim.setAlpha(scaleAlpha(palette.pillFocusBorder, currentAlpha));
+        } else {
+            fill.setAlpha(currentAlpha);
+            rim.setAlpha(scaleAlpha(palette.pillBorder, currentAlpha));
+        }
     }
 
     @Override
@@ -117,8 +131,7 @@ final class AdaptiveGlassDrawable extends Drawable {
     @Override
     public void setAlpha(int alpha) {
         currentAlpha = Math.max(0, Math.min(255, alpha));
-        fill.setAlpha(currentAlpha);
-        rim.setAlpha(currentAlpha);
+        applyEffectiveAlpha();
         invalidateSelf();
     }
 
