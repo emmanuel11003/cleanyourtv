@@ -131,6 +131,8 @@ public final class QuickSettingsActivity extends Activity {
     private final List<View> renderedEditRows = new ArrayList<>();
     private String lastFocusedTileId;
     private String editOriginTileId;
+    private static final String REARRANGE_CONTROLS = "rearrange_controls";
+    private boolean rearranging;
 
     private FrameLayout sleepTimerOverlay;
     private View sleepOverlayScrim;
@@ -228,7 +230,7 @@ public final class QuickSettingsActivity extends Activity {
             editOriginTileId = lastFocusedTileId;
             editMode = true;
             renderMediaState(lastMediaState);
-            renderTileArea(editOriginTileId);
+            renderTileArea(REARRANGE_CONTROLS);
             animateTileAreaSwap();
         } else {
             exitEditMode();
@@ -237,13 +239,15 @@ public final class QuickSettingsActivity extends Activity {
 
     private void exitEditMode() {
         editMode = false;
+        rearranging = false;
         renderMediaState(lastMediaState);
         renderTileArea(null);
         animateTileAreaSwap();
+        List<String> order = QuickSettingsPrefs.loadOrder(this);
         List<String> visibleOrder = QuickSettingsGrid.visibleTilesInDisplayOrder(
-                QuickSettingsPrefs.loadHiddenTiles(this));
+                QuickSettingsPrefs.loadHiddenTiles(this), order);
         String restoreTarget = QuickSettingsGrid.resolveRestoreTileId(
-                editOriginTileId, visibleOrder, QuickSettingsPrefs.ALL_TILES);
+                editOriginTileId, visibleOrder, order);
         quickTilesContainer.post(() -> restoreFocusByTileId(restoreTarget));
     }
 
@@ -381,7 +385,7 @@ public final class QuickSettingsActivity extends Activity {
 
     private void renderQuickTilesGrid() {
         Set<String> hidden = QuickSettingsPrefs.loadHiddenTiles(this);
-        List<String> primary = QuickSettingsGrid.primaryTiles(hidden);
+        List<String> primary = QuickSettingsGrid.primaryTiles(hidden, QuickSettingsPrefs.loadOrder(this));
         boolean showNotifications = QuickSettingsGrid.isNotificationsVisible(hidden);
 
         if (primary.isEmpty() && !showNotifications) {
@@ -700,10 +704,16 @@ public final class QuickSettingsActivity extends Activity {
     private void renderEditControlsList(String restoreKey) {
         Set<String> hidden = QuickSettingsPrefs.loadHiddenTiles(this);
         View focusTarget = null;
-        int total = QuickSettingsPrefs.ALL_TILES.size();
+        List<String> order = QuickSettingsPrefs.loadOrder(this);
+        List<String> rows = new ArrayList<>();
+        List<String> primary = QuickSettingsGrid.primaryTiles(hidden, order);
+        rows.add(REARRANGE_CONTROLS);
+        rows.addAll(rearranging ? primary : order);
+        int total = rows.size();
         for (int i = 0; i < total; i++) {
-            final String tileId = QuickSettingsPrefs.ALL_TILES.get(i);
-            final boolean[] visible = {QuickSettingsPrefs.isTileVisible(hidden, tileId)};
+            final String tileId = rows.get(i);
+            boolean modeRow = REARRANGE_CONTROLS.equals(tileId);
+            final boolean[] visible = {modeRow ? rearranging : QuickSettingsPrefs.isTileVisible(hidden, tileId)};
 
             LinearLayout row = new LinearLayout(this);
             row.setId(View.generateViewId());
@@ -721,7 +731,7 @@ public final class QuickSettingsActivity extends Activity {
             row.setLayoutParams(lp);
 
             ImageView icon = new ImageView(this);
-            icon.setImageResource(tileIconRes(tileId));
+            icon.setImageResource(modeRow ? R.drawable.ic_swap_vert : tileIconRes(tileId));
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             icon.setImageTintList(AppleTvUi.tileIconColors(palette));
             icon.setImageTintMode(PorterDuff.Mode.SRC_IN);
@@ -731,7 +741,7 @@ public final class QuickSettingsActivity extends Activity {
             row.addView(icon, iLp);
 
             TextView title = new TextView(this);
-            title.setText(tileLabelRes(tileId));
+            title.setText(modeRow ? R.string.qs_rearrange_controls : tileLabelRes(tileId));
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             title.setTypeface(AppleTvUi.sansMedium());
             title.setSingleLine(true);
@@ -739,18 +749,59 @@ public final class QuickSettingsActivity extends Activity {
             title.setDuplicateParentStateEnabled(true);
             row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            View toggle = AppleTvUi.buildSwitchWidget(this, palette, visible[0]);
-            row.addView(toggle);
+            if (rearranging && !modeRow) {
+                TextView hint = new TextView(this);
+                hint.setText(R.string.qs_move_hint);
+                hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                hint.setTextColor(AppleTvUi.rowTitleColors(palette));
+                hint.setDuplicateParentStateEnabled(true);
+                row.addView(hint);
+                row.setOnKeyListener((v, key, event) -> {
+                    if (key != KeyEvent.KEYCODE_DPAD_LEFT && key != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
+                    if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+                            && QuickSettingsGrid.move(order, hidden, tileId,
+                                    key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1)) {
+                        UiFeedback.playClick(v);
+                        QuickSettingsPrefs.saveOrder(this, order);
+                        editOriginTileId = tileId;
+                        renderTileArea(tileId);
+                    }
+                    return true;
+                });
+                row.setOnClickListener(v -> {
+                    rearranging = false;
+                    renderTileArea(tileId);
+                });
+            } else {
+                View toggle = AppleTvUi.buildSwitchWidget(this, palette, visible[0]);
+                row.addView(toggle);
+                row.setOnClickListener(v -> {
+                    UiFeedback.playClick(v);
+                    if (modeRow) {
+                        if (rearranging) {
+                            rearranging = false;
+                            renderTileArea(REARRANGE_CONTROLS);
+                            return;
+                        }
+                        List<String> current = QuickSettingsGrid.primaryTiles(
+                                QuickSettingsPrefs.loadHiddenTiles(this), order);
+                        if (current.size() < 2) {
+                            Toast.makeText(this, R.string.qs_need_two_tiles, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        rearranging = true;
+                        renderTileArea(current.get(0));
+                        return;
+                    }
+                    visible[0] = !visible[0];
+                    QuickSettingsPrefs.setTileVisible(this, tileId, visible[0]);
+                    AppleTvUi.updateSwitchWidget(toggle, palette, visible[0], animateTransitions);
+                });
+            }
 
             AppleTvUi.applyRowVisual(this, row, title, null, null, palette);
             AppleTvUi.attachRowFocus(row, animateTransitions, reducedMotion,
                     Motion.QS_ROW_FOCUS_SCALE, Motion.QS_ROW_FOCUS_MS, null);
-            row.setOnClickListener(v -> {
-                UiFeedback.playClick(v);
-                visible[0] = !visible[0];
-                QuickSettingsPrefs.setTileVisible(this, tileId, visible[0]);
-                AppleTvUi.updateSwitchWidget(toggle, palette, visible[0], animateTransitions);
-            });
 
             quickTilesContainer.addView(row);
             renderedEditRows.add(row);

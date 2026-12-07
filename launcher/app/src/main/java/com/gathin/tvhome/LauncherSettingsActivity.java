@@ -1480,7 +1480,7 @@ public final class LauncherSettingsActivity extends Activity {
 
     private void buildEditQsControlsScreen() {
         Set<String> hidden = QuickSettingsPrefs.loadHiddenTiles(this);
-        for (String tileId : QuickSettingsPrefs.ALL_TILES) {
+        for (String tileId : QuickSettingsPrefs.loadOrder(this)) {
             final String id = tileId;
             boolean vis = QuickSettingsPrefs.isTileVisible(hidden, id);
             addSwitchRow("qs_tile_" + id, labelForQuickTile(id), vis,

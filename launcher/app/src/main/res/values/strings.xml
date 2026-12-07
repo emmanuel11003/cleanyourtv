@@ -396,4 +396,7 @@
     <string name="qs_focus_glow" translatable="false">Tile glow</string>
     <string name="qs_network_button" translatable="false">Network button</string>
     <string name="qs_stats" translatable="false">Memory stats</string>
+    <string name="qs_rearrange_controls" translatable="false">Rearrange tiles</string>
+    <string name="qs_move_hint" translatable="false">← Earlier · Later →</string>
+    <string name="qs_need_two_tiles" translatable="false">Show at least two grid tiles to rearrange them.</string>
 </resources>

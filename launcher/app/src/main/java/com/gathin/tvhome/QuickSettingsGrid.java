@@ -33,8 +33,12 @@ final class QuickSettingsGrid {
 
     /** Visible primary grid tile IDs in canonical order, keeping Notifications for its dedicated strip. */
     static List<String> primaryTiles(Set<String> hidden) {
+        return primaryTiles(hidden, QuickSettingsPrefs.ALL_TILES);
+    }
+
+    static List<String> primaryTiles(Set<String> hidden, List<String> order) {
         List<String> out = new ArrayList<>();
-        for (String id : QuickSettingsPrefs.ALL_TILES) {
+        for (String id : order) {
             if (QuickSettingsPrefs.TILE_NOTIFICATIONS.equals(id)) continue;
             if (QuickSettingsPrefs.isTileVisible(hidden, id)) {
                 out.add(id);
@@ -43,13 +47,28 @@ final class QuickSettingsGrid {
         return Collections.unmodifiableList(out);
     }
 
+    /** Swap adjacent visible controls, leaving hidden positions and the notification strip intact. */
+    static boolean move(List<String> order, Set<String> hidden, String id, int step) {
+        List<String> visible = primaryTiles(hidden, order);
+        int from = visible.indexOf(id);
+        if (from < 0 || (step != -1 && step != 1)) return false;
+        int to = from + step;
+        if (to < 0 || to >= visible.size()) return false;
+        Collections.swap(order, order.indexOf(id), order.indexOf(visible.get(to)));
+        return true;
+    }
+
     static boolean isNotificationsVisible(Set<String> hidden) {
         return QuickSettingsPrefs.isTileVisible(hidden, QuickSettingsPrefs.TILE_NOTIFICATIONS);
     }
 
     /** Full display order matching what the user sees on the panel: 2-column primary grid followed by Notifications. */
     static List<String> visibleTilesInDisplayOrder(Set<String> hidden) {
-        List<String> out = new ArrayList<>(primaryTiles(hidden));
+        return visibleTilesInDisplayOrder(hidden, QuickSettingsPrefs.ALL_TILES);
+    }
+
+    static List<String> visibleTilesInDisplayOrder(Set<String> hidden, List<String> order) {
+        List<String> out = new ArrayList<>(primaryTiles(hidden, order));
         if (isNotificationsVisible(hidden)) {
             out.add(QuickSettingsPrefs.TILE_NOTIFICATIONS);
         }

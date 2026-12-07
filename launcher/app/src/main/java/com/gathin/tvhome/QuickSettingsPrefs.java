@@ -49,6 +49,26 @@ final class QuickSettingsPrefs {
 
     private QuickSettingsPrefs() {}
 
+    static List<String> loadOrder(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
+        return decodeOrder(prefs.getString(Config.QS_TILE_ORDER_KEY, ""));
+    }
+
+    // Keep unknown, duplicate or missing IDs from older backups out of the rendered grid.
+    static List<String> decodeOrder(String saved) {
+        Set<String> order = new LinkedHashSet<>(decodeSet(saved));
+        order.retainAll(ALL_TILES);
+        order.addAll(ALL_TILES);
+        order.remove(TILE_NOTIFICATIONS);
+        order.add(TILE_NOTIFICATIONS);
+        return new ArrayList<>(order);
+    }
+
+    static void saveOrder(Context ctx, List<String> order) {
+        ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(Config.QS_TILE_ORDER_KEY, encodeSet(new LinkedHashSet<>(order))).apply();
+    }
+
     static Set<String> loadHiddenTiles(Context ctx) {
         if (ctx == null) return Collections.emptySet();
         SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
@@ -88,6 +108,7 @@ final class QuickSettingsPrefs {
         SharedPreferences prefs = ctx.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE);
         prefs.edit()
                 .remove(Config.QS_HIDDEN_TILES_KEY)
+                .remove(Config.QS_TILE_ORDER_KEY)
                 .apply();
     }
 

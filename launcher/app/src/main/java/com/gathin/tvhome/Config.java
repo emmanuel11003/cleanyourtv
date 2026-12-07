@@ -53,6 +53,7 @@ final class Config {
     static final String SHOW_NOW_PLAYING_HOME_KEY = "show_now_playing_home";
     static final String SHOW_NOW_PLAYING_QS_KEY = "show_now_playing_quick_settings";
     static final String STARTUP_DEST_KEY = "startup_destination";
+    static final String QS_TILE_ORDER_KEY = "qs_tile_order";
     static final String QS_HIDDEN_TILES_KEY = "qs_hidden_tiles";
     static final String PREFS_SCHEMA_VERSION_KEY = "prefs_schema_version";
     static final int CURRENT_PREFS_SCHEMA_VERSION = 4;
@@ -1091,7 +1092,7 @@ final class Config {
             "show_greeting", "date_below_clock", "header_white", "clock_glow", "back_opens_clock",
             "home_idle_clock_minutes", "reduced_motion", "focus_overshoot", "always_show_names",
             REDUCE_TRANSPARENCY_KEY, APPEARANCE_KEY, HOME_SIZE_KEY, SHOW_NOW_PLAYING_HOME_KEY, SHOW_NOW_PLAYING_QS_KEY,
-            QS_HIDDEN_TILES_KEY,
+            QS_HIDDEN_TILES_KEY, QS_TILE_ORDER_KEY,
             "reorder_button", "launcher_settings_button", "top_menu", "show_home_settings_shortcut",
             "tile_menu", "uniform_tiles", "module_cards", "inputs_connected_only", "inputs_cec_state_only",
             "wifi_status_color", "wifi_status_warnings", "vpn_pill", "icon_only_buttons", "icon_only_inputs", "icon_only_vpn"
