@@ -19,29 +19,28 @@ This edition includes local Wi-Fi wallpaper uploads in the launcher. Its [Androi
 | Physical **TV** button | Opens Live TV (`com.cltv.hybrid`). |
 | **Inputs** on the home screen | Opens the launcher's own source picker. |
 
-## Live TV Screenshots (v8.4.1 & v8.3.1 on Haier MatrixTV DE)
+## Live TV Screenshots (v8.4.1 on Haier MatrixTV DE)
 
-| Home Screen (v8.4.1 Glass Dock & Custom Wallpaper) | Quick Settings Two-Column Overlay (v8.4.1) |
+Captured from the installed v8.4.1 4K build on the TV.
+
+| | |
 | :---: | :---: |
-| <img src="docs/screenshots/v8.4.1-home.png" width="380" alt="v8.4.1 Home Screen"> | <img src="docs/screenshots/v8.4.1-quick-settings.png" width="380" alt="v8.4.1 Quick Settings Overlay"> |
-| **Edit Controls — 8 New Optional Switches (`18` Total Controls)** | **Edit Controls — Rearrange Tiles with the D-Pad (v8.4.1)** |
-| <img src="docs/screenshots/v8.4.1-edit-switches.png" width="380" alt="v8.4.1 Quick Settings 8 Optional Switches"> | <img src="docs/screenshots/v8.4.1-rearrange-tiles.png" width="380" alt="v8.4.1 Rearrange Tiles in Edit Controls"> |
-| **Sleep Timer Modal Stepper (v8.4.1)** | **Built-in Notification Center (v8.4.1)** |
-| <img src="docs/screenshots/v8.4.1-sleep-timer.png" width="380" alt="v8.4.1 Sleep Timer Overlay"> | <img src="docs/screenshots/v8.4.1-notifications.png" width="380" alt="v8.4.1 Notification Center"> |
-| **RAM Cleaner & Memory Manager (Android 14 Accurate)** | **Device Compatibility & Long-Press Volume Repeat (`v8.4.1`)** |
-| <img src="docs/screenshots/v8.4.1-ram-manager.png" width="380" alt="v8.4.1 RAM Cleaner and Memory Manager"> | <img src="docs/screenshots/v8.4.1-device-compatibility.png" width="380" alt="v8.4.1 Long-Press Volume Repeat Setting"> |
-| **Spotlight Search (Apps, Inputs & Actions)** | **Home App Grid (TopFade & Deferred Art)** |
-| <img src="docs/screenshots/v8.4.1-spotlight-search.png" width="380" alt="v8.4.1 Spotlight Search"> | <img src="docs/screenshots/v8.3.1-home-grid.png" width="380" alt="v8.3.1 Home App Grid"> |
-| **General → Appearance (Dark Glass)** | **General → Appearance (Light Glass)** |
-| <img src="docs/screenshots/v8.3.1-appearance-dark.png" width="380" alt="v8.3.1 Appearance Dark Mode"> | <img src="docs/screenshots/v8.3.1-appearance-light.png" width="380" alt="v8.3.1 Appearance Light Mode"> |
-| **Wallpaper Picker (Live Preview & Storage Picker)** | **Tile Long-Press Options Menu** |
-| <img src="docs/screenshots/v8.3.1-wallpaper-picker.png" width="380" alt="v8.3.1 Wallpaper Picker"> | <img src="docs/screenshots/v8.3.1-tile-longpress.png" width="380" alt="v8.3.1 Tile Long-Press Menu"> |
-| **Apple TV–Style Root Settings (`CleanYourTV` Box)** | **Zero-Delay Wallpaper & Calendar Screensaver** |
-| <img src="docs/screenshots/v8.3.1-settings-root.png" width="380" alt="v8.3.1 Root Settings"> | <img src="docs/screenshots/v8.3.1-clock-screensaver.png" width="380" alt="v8.3.1 Clock and Calendar Screensaver"> |
-| **Built-in Remote Button Mapper** | **Accessibility → Reduce Transparency (Opaque High-Contrast)** |
-| <img src="docs/screenshots/v8.3.1-button-mapper.png" width="380" alt="v8.3.1 Remote Button Mapper"> | <img src="docs/screenshots/v8.2-accessibility-opaque.png" width="380" alt="Reduce Transparency Opaque Mode"> |
-| **Rename App Dialog (Glass Input & IME Clearance)** | **Transfer and Backup** |
-| <img src="docs/screenshots/v8.2-rename-dialog.png" width="380" alt="Rename App Dialog"> | <img src="docs/screenshots/v8.0-transfer-backup.png" width="380" alt="Transfer and Backup"> |
+| **Home Screen (Glass Dock)** | **Quick Settings Two-Column Overlay** |
+| <img src="docs/screenshots/v8.4.1-home.png" width="380" alt="Home Screen (Glass Dock)"> | <img src="docs/screenshots/v8.4.1-quick-settings.png" width="380" alt="Quick Settings Two-Column Overlay"> |
+| **Edit Controls (Visibility)** | **Edit Controls: 8 Optional Switches** |
+| <img src="docs/screenshots/v8.4.1-edit-controls.png" width="380" alt="Edit Controls (Visibility)"> | <img src="docs/screenshots/v8.4.1-edit-switches.png" width="380" alt="Edit Controls: 8 Optional Switches"> |
+| **Edit Controls: Rearrange Tiles** | **Sleep Timer Stepper** |
+| <img src="docs/screenshots/v8.4.1-rearrange-tiles.png" width="380" alt="Edit Controls: Rearrange Tiles"> | <img src="docs/screenshots/v8.4.1-sleep-timer.png" width="380" alt="Sleep Timer Stepper"> |
+| **Notification Center** | **RAM Cleaner & Memory Manager** |
+| <img src="docs/screenshots/v8.4.1-notifications.png" width="380" alt="Notification Center"> | <img src="docs/screenshots/v8.4.1-ram-manager.png" width="380" alt="RAM Cleaner & Memory Manager"> |
+| **Clock & Calendar Screensaver** | **Settings Root** |
+| <img src="docs/screenshots/v8.4.1-screensaver.png" width="380" alt="Clock & Calendar Screensaver"> | <img src="docs/screenshots/v8.4.1-settings-root.png" width="380" alt="Settings Root"> |
+| **Settings: General** | **Settings: Home Screen** |
+| <img src="docs/screenshots/v8.4.1-settings-general.png" width="380" alt="Settings: General"> | <img src="docs/screenshots/v8.4.1-settings-home-screen.png" width="380" alt="Settings: Home Screen"> |
+| **Settings: Video and Audio** | **Settings: Remotes and Devices** |
+| <img src="docs/screenshots/v8.4.1-settings-video-audio.png" width="380" alt="Settings: Video and Audio"> | <img src="docs/screenshots/v8.4.1-settings-remotes.png" width="380" alt="Settings: Remotes and Devices"> |
+| **Settings: Transfer and Backup** | **Settings: System** |
+| <img src="docs/screenshots/v8.4.1-transfer-backup.png" width="380" alt="Settings: Transfer and Backup"> | <img src="docs/screenshots/v8.4.1-settings-system.png" width="380" alt="Settings: System"> |
 
 ## Complete v8.4.1 Feature List
 
